@@ -410,8 +410,7 @@
 
     // which of a stepping visualizer's steps is on now (/api/live's visualizer.step: {labels, index}, or null)
     function markStep(root, step) {
-        const items = root.querySelectorAll('.steps li');
-        for (let i = 0; i < items.length; i++) items[i].classList.toggle('on', !!step && i === step.index);
+        if (window.metarmapSteps) window.metarmapSteps.mark(root, step);  // app.js draws it and takes the clicks
     }
 
     // ---- quiet hours (/api/live's quiet): a black overlay dims the page to about 15%. The first touch only wakes it (it

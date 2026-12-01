@@ -67,19 +67,31 @@ def frames(colors, seconds):
     return forecast_steps.sequence([[color] * held for color in colors])
 
 
+def step_categories(metar: Report, now: str):
+    """The category at each step: `now`, then the TAF's (None where it has none)."""
+    return (now,) + tuple(metar.forecast or (None,) * len(HOURS))
+
+
 def look(metar: Optional[Report], settings: Settings) -> Look:
     if not metar:
         return style.no_report()
     now = category_now(metar)
     if now is None:  # other data is reported, but nothing to tell the flight category from
         return style.missing()
-    ahead = metar.forecast or (None,) * len(HOURS)
-    categories = (now,) + tuple(ahead)
+    categories = step_categories(metar, now)
     keys = tuple(dict.fromkeys(Category(c).value if c else NO_FORECAST for c in categories))
     colors = [step_color(c) for c in categories]
     if len(set(colors)) == 1:  # the same all day
         return Look.solid(colors[0]).tagged(*keys)
     return Look.cycle(frames(colors, settings.visualizer.forecast_step_seconds), step=FRAME).tagged(*keys)
+
+
+def step_look(metar: Optional[Report], settings: Settings, index: int) -> Look:
+    """The look held at step `index` (the forecast time picker): its category's color, steady."""
+    now = category_now(metar) if metar else None
+    if metar is None or now is None:
+        return look(metar, settings)  # nothing to step: as unpinned
+    return Look.solid(step_color(step_categories(metar, now)[index]))
 
 
 VISUALIZER = Visualizer(
@@ -92,4 +104,5 @@ VISUALIZER = Visualizer(
     legend=legend,
     look=look,
     steps=steps,
+    step_look=step_look,
 )

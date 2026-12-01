@@ -233,6 +233,21 @@
     <section class="card settings">
         <h2>Forecast</h2>
         % slider('visualizer.forecast_step_seconds', d.visualizer.forecast_step_seconds, 'Forecast step time', 'Flight Category Forecast and Precipitation Forecast: how long each step (now, +3, +6 and +12 hours) is shown.', lo=2, hi=30, step=1, fmt='sec')
+        <div class="set">
+            <div>
+                <label class="t" for="visualizer-forecast-pin-minutes">Hold a picked step</label>
+                <div class="d">How long a step picked in a forecast legend (+3h, +6h or +12h) holds the Chart before it steps by itself again.</div>
+            </div>
+            <select id="visualizer-forecast-pin-minutes" data-key="visualizer.forecast_pin_minutes">
+                % choices = [(5, '5 min'), (10, '10 min'), (15, '15 min'), (30, '30 min'), (60, '1 hour'), (120, '2 hours')]
+                % for value, label in choices:
+                <option value="{{value}}"{{!' selected' if value == d.visualizer.forecast_pin_minutes else ''}}>{{label}}</option>
+                % end
+                % if d.visualizer.forecast_pin_minutes not in [c[0] for c in choices]:
+                <option value="{{d.visualizer.forecast_pin_minutes}}" selected>{{'%d min' % d.visualizer.forecast_pin_minutes}}</option>
+                % end
+            </select>
+        </div>
         % switch('visualizer.forecast_include_tempo', d.visualizer.forecast_include_tempo, 'Forecast counts TEMPO and PROB', 'A TEMPO or PROB group in the TAF counts when its flight category is worse (Flight Category Forecast) or its weather more significant (Precipitation Forecast) than the base forecast. Off follows the base forecast only.')
         <div class="sub" data-when="lightning-animation"{{!'' if d.lightning.animation else ' hidden'}}>
         % switch('lightning.forecast', d.lightning.forecast, 'Lightning on forecasts', 'Flashes on the Flight Category Forecast and Precipitation Forecast. Off (the default) keeps them calm.')

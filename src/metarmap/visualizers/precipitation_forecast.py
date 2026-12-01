@@ -70,25 +70,40 @@ def legend(settings: Settings):
     return items
 
 
-def look(metar: Optional[Report], settings: Settings) -> Look:
-    if not metar:
-        return style.no_report()
-    now = step_look(metar.weather, settings)
-    if now == style.missing():  # weather codes the map doesn't know: nothing to step from
-        return now
-    looks = [now]
+def step_looks(metar: Report, settings: Settings):
+    """Each step's look: the weather now, then as the TAF forecasts it (dim white where it has no forecast)."""
+    looks = [step_look(metar.weather, settings)]
     ahead = metar.forecast_weather or (None,) * len(HOURS)
     for candidates in ahead:
         if candidates is None:  # no TAF, or one that doesn't reach that far
             looks.append(Look.solid(NO_FORECAST_COLOR).tagged(NO_FORECAST))
         else:
             looks.append(step_look(most_significant(candidates), settings))
+    return looks
+
+
+def look(metar: Optional[Report], settings: Settings) -> Look:
+    if not metar:
+        return style.no_report()
+    looks = step_looks(metar, settings)
+    if looks[0] == style.missing():  # weather codes the map doesn't know: nothing to step from
+        return looks[0]
     keys = tuple(key for each in looks for key in each.legend)
     held = forecast_steps.hold_frames(settings)
     holds = [hold(each, held) for each in looks]
     if len({color for h in holds for color in h}) == 1:  # the same all day
         return Look.solid(holds[0][0]).tagged(*keys)
     return Look.cycle(forecast_steps.sequence(holds), step=FRAME).tagged(*keys)
+
+
+def held_look(metar: Optional[Report], settings: Settings, index: int) -> Look:
+    """
+    The look held at step `index` (the forecast time picker): that step's own look, as Precipitation shows it, so a
+    light rain keeps breathing and a heavy one blinking.
+    """
+    if not metar:
+        return style.no_report()
+    return step_looks(metar, settings)[index]
 
 
 VISUALIZER = Visualizer(
@@ -101,4 +116,5 @@ VISUALIZER = Visualizer(
     legend=legend,
     look=look,
     steps=lambda settings: forecast_steps.steps(settings, "PF"),
+    step_look=held_look,
 )

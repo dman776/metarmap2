@@ -19,6 +19,7 @@ from metarmap.visualizers import (
     density_altitude,
     faa_delays,
     flightcategory,
+    forecast_steps,
     precipitation,
     pressure,
     rainbow,
@@ -631,6 +632,59 @@ def test_lightning_forecast_off_leaves_the_other_visualizers_alone(v, settings):
     look = lit(v, settings, lightning=True)
     assert look.effect == "cycle" and look.colors[:3] == (style.LIGHTNING,) * 3
     assert any(i["label"] == "Lightning or a thunderstorm" for i in visualizer.legend(v, settings))
+
+
+def test_the_forecast_visualizers_can_be_held_at_a_step():
+    """Every visualizer with steps has a step_look (the forecast time picker); one without steps can't have one."""
+    assert all(v.step_look is not None for v in FORECASTS)
+    assert all(v.step_look is None for v in ALL if v.steps is None)
+    with pytest.raises(ValueError, match="step_look is for a visualizer with steps"):
+        make_visualizer(look=off_look, step_look=lambda metar, settings, index: OFF)
+
+
+@pytest.mark.parametrize(
+    "index, color",
+    [(0, flightcategory.COLORS["VFR"]), (1, flightcategory.COLORS["MVFR"]), (3, flightcategory.COLORS["LIFR"])],
+)
+def test_flight_category_forecast_held_at_a_step(settings, index, color):
+    fcf = visualizers.BY_ID["flight_category_forecast"]
+    m = metar(forecast=("MVFR", "IFR", "LIFR"))
+    cycling = visualizer.look(fcf, m, settings)
+    held = visualizer.look(fcf, m, settings, index)
+    assert held == Look.solid(color)
+    assert held.legend == cycling.legend == ("VFR", "MVFR", "IFR", "LIFR")
+
+
+def test_a_forecast_held_at_a_step_with_no_taf_is_dim_white(settings):
+    fcf = visualizers.BY_ID["flight_category_forecast"]
+    no_taf = metar(flight_category="IFR")
+    assert visualizer.look(fcf, no_taf, settings, 2) == Look.solid(forecast_steps.NO_FORECAST_COLOR)
+
+
+@pytest.mark.parametrize("v", FORECASTS)
+def test_a_forecast_held_leaves_a_look_that_doesnt_step(v, settings):
+    """Same all day, missing data and no report: held at any step, the look is the one it has."""
+    same_all_day = metar(forecast=("VFR",) * 3, forecast_weather=((),) * 3)
+    for m in (same_all_day, metar(flight_category=None, weather="XX"), None):  # XX: weather it doesn't know
+        assert all(visualizer.look(v, m, settings, i) == visualizer.look(v, m, settings) for i in range(4))
+
+
+def test_precipitation_forecast_held_at_a_step_looks_as_precipitation_does(settings):
+    pf = visualizers.BY_ID["precipitation_forecast"]
+    m = metar(weather="+RA", forecast_weather=(("-SN",), None, ()))
+    assert visualizer.look(pf, m, settings, 0) == precipitation.look_for_weather("+RA", settings)
+    assert visualizer.look(pf, m, settings, 1) == precipitation.look_for_weather("-SN", settings)
+    assert visualizer.look(pf, m, settings, 2) == Look.solid(forecast_steps.NO_FORECAST_COLOR)
+    assert visualizer.look(pf, m, settings, 1).legend == visualizer.look(pf, m, settings).legend
+
+
+@pytest.mark.parametrize("v", FORECASTS)
+def test_lightning_goes_over_a_forecast_held_at_a_step(v, settings):
+    settings.lightning.forecast = True
+    m = metar(lightning=True, weather="-RA", forecast=("MVFR", "IFR", "LIFR"), forecast_weather=(("SN",), (), ()))
+    held = visualizer.look(v, m, settings, 1)
+    assert held == style.with_lightning(v.step_look(m, settings, 1), settings)
+    assert style.LIGHTNING_KEY in held.legend
 
 
 @pytest.mark.parametrize("v", FORECASTS)

@@ -61,6 +61,7 @@
         "estimated_category_breathing": true,
         "forecast_step_seconds": 6,
         "forecast_include_tempo": true,
+        "forecast_pin_minutes": 15,
         "legend_in_use_only": false
     },
     "lightning": {

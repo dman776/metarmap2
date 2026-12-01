@@ -1,5 +1,6 @@
 """Tests for the renderer, on an in-memory LED strip with a controllable clock."""
 
+import math
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -13,7 +14,7 @@ from metarmap.models import Look, Report
 from metarmap.renderer import Renderer
 from metarmap.settings import Settings
 from metarmap.sun import SunTimes
-from metarmap.visualizers import chase, flightcategory, precipitation, rainbow, visualizer, wind
+from metarmap.visualizers import chase, flightcategory, forecast_steps, precipitation, rainbow, style, visualizer, wind
 
 NOON = datetime(2026, 10, 24, 17, 0, tzinfo=timezone.utc)
 SUN = {
@@ -21,6 +22,17 @@ SUN = {
     "sunrise": NOON.replace(hour=12, minute=23),
     "sunset": NOON.replace(hour=23, minute=41),
     "dusk": NOON.replace(hour=23, minute=59, second=59),
+}
+
+
+# a forecast's step at Now while it steps by itself (Renderer.step())
+UNPINNED_NOW = {
+    "labels": ["Now", "+3h", "+6h", "+12h"],
+    "index": 0,
+    "prefix": "FC",
+    "pinned": False,
+    "pinnedIndex": None,
+    "pinSecondsLeft": None,
 }
 
 
@@ -627,7 +639,7 @@ def test_step_counts_from_when_the_leds_were_built(config, clock):
     assert r.step() is None
     r.visualizer = 1
     seconds = fcf.steps(config.data)["seconds"]
-    assert r.step() == {"labels": ["Now", "+3h", "+6h", "+12h"], "index": 0, "prefix": "FC"}
+    assert r.step() == UNPINNED_NOW
     clock.advance(seconds * 1.5)
     assert r.step()["index"] == 1
     clock.advance(seconds * 3)  # round again
@@ -748,11 +760,205 @@ def test_the_step_and_legend_follow_the_new_visualizer_during_its_change(config,
     monkeypatch.setattr(visualizer, "looks", looks_and_poll)
     r.visualizer = 1
     ((step, legend, in_use),) = seen
-    assert step == {"labels": ["Now", "+3h", "+6h", "+12h"], "index": 0, "prefix": "FC"}
+    assert step == UNPINNED_NOW
     assert [item["key"] for item in legend] == [item["key"] for item in visualizer.legend(fcf, config.data)]
     assert in_use == [] and all(item["inUse"] for item in legend)
     assert r.step()["index"] == 0  # in: counted from now
     assert r.legend_in_use() == visualizer.in_use(fcf, r.looks, config.data) != []
+
+
+# ---- the forecast time picker: a step held (pin_step) ----------------------------------------------------------
+
+
+def forecasting(config, clock, data=None):
+    """A renderer on Flight Category Forecast, with every airport's category changing at each step."""
+    fcf = visualizer_module.BY_ID["flight_category_forecast"]
+    r, strip = make(config, clock, data=data or forecast_data(), visualizers=[FLIGHT, fcf])
+    r.visualizer = 1
+    return r, strip, fcf
+
+
+def test_a_pinned_step_holds_the_leds(config, clock):
+    """+6h picked: every LED shows its +6h category, steady, however long the cycle would have gone on."""
+    r, strip, fcf = forecasting(config, clock)
+    step = r.pin_step(2)
+    assert step == {
+        "labels": ["Now", "+3h", "+6h", "+12h"],
+        "index": 2,
+        "prefix": "FC",
+        "pinned": True,
+        "pinnedIndex": 2,
+        "pinSecondsLeft": 15 * 60,
+    }
+    assert all(look.effect == "solid" for look in r.looks if look.effect != "off")
+    draw_frame(r)
+    assert strip[0] == flightcategory.COLORS["IFR"]
+    clock.advance(fcf.steps(config.data)["seconds"] * 3.5)  # the cycle would be on +12h by now
+    draw_frame(r)
+    assert strip[0] == flightcategory.COLORS["IFR"] and r.step()["index"] == 2
+    assert r.step()["pinSecondsLeft"] == math.ceil(15 * 60 - fcf.steps(config.data)["seconds"] * 3.5)
+
+
+def test_a_pinned_step_keeps_the_legend_of_the_cycle(config, clock):
+    """The legend entries the LEDs name are the ones their cycle does (each look keeps its tags)."""
+    r, _, fcf = forecasting(config, clock)
+    cycling = [look.legend for look in r.looks]
+    r.pin_step(3)
+    assert [look.legend for look in r.looks] == cycling
+
+
+def test_a_no_taf_airport_shows_no_forecast_when_pinned(config, clock):
+    """An airport with no TAF shows the dim white at +3h; one that's the same all day stays as it is."""
+    data = {
+        "KHOU": Report(flight_category="MVFR"),  # no TAF: MVFR, then no forecast
+        "KIAH": Report(flight_category="VFR", forecast=("VFR", "VFR", "VFR")),  # the same all day
+        "KGLS": Report(flight_category="VFR", forecast=("MVFR", "IFR", "LIFR")),
+    }
+    r, strip, _ = forecasting(config, clock, data)
+    same_all_day = r.looks[1]
+    r.pin_step(1)
+    assert r.looks[0] == Look.solid(forecast_steps.NO_FORECAST_COLOR)
+    assert r.looks[1] == same_all_day == Look.solid(flightcategory.COLORS["VFR"])
+    assert r.looks[4] == Look.solid(flightcategory.COLORS["MVFR"])
+
+
+def test_lightning_still_flickers_over_a_pinned_step(config, clock):
+    """With lightning.forecast on, a pinned airport with lightning flashes over its held color, as when it cycles."""
+    config.data.lightning.forecast = True
+    data = forecast_data()
+    data["KHOU"] = Report(flight_category="VFR", forecast=("MVFR", "IFR", "LIFR"), lightning=True)
+    r, _, _ = forecasting(config, clock, data)
+    r.pin_step(2)
+    look = r.looks[0]
+    assert look.effect == "cycle" and style.LIGHTNING in look.colors
+    assert set(look.colors) == {style.LIGHTNING, flightcategory.COLORS["IFR"]}
+    assert style.LIGHTNING_KEY in look.legend
+    assert r.looks[1] == Look.solid(flightcategory.COLORS["IFR"])  # no lightning there: steady
+
+
+def test_a_pinned_precipitation_step_keeps_its_effect(config, clock):
+    """Precipitation Forecast held at a light rain step breathes, as Precipitation shows it (not one frozen frame)."""
+    pf = visualizer_module.BY_ID["precipitation_forecast"]
+    data = {code: Report(flight_category="VFR", weather="", forecast_weather=(("-RA",), (), ())) for code in CODES}
+    r, _ = make(config, clock, data=data, visualizers=[FLIGHT, pf])
+    r.visualizer = 1
+    assert r.looks[0].effect == "cycle"
+    r.pin_step(1)
+    assert r.looks[0].effect == "pulse" and r.looks[0].colors[0] == precipitation.RAIN
+    r.pin_step(2)
+    assert r.looks[0] == Look.off()  # dry at +6h: dark, as Precipitation shows it
+
+
+def test_the_pin_runs_out_and_the_steps_go_on_from_now(config, clock):
+    config.data.visualizer.forecast_pin_minutes = 5
+    r, strip, _ = forecasting(config, clock)
+    r.pin_step(3)
+    clock.advance(5 * 60 - 1)
+    assert r.step()["pinned"] and r.step()["pinSecondsLeft"] == 1
+    clock.advance(1)
+    revision = r.revision
+    assert r.step() == UNPINNED_NOW  # step() never reports a pin that's over: back to Now
+    assert r.revision == revision + 1 and r.looks[0].effect == "cycle"
+    draw_frame(r)
+    assert strip[0] == flightcategory.COLORS["VFR"]
+
+
+def test_the_render_loop_ends_a_pin_that_ran_out(config, clock, monkeypatch):
+    """Nobody polling: render() (about once a second) rebuilds the LEDs when the time is up."""
+    from metarmap import renderer
+
+    monkeypatch.setattr(renderer, "RENDER_SECONDS", 0)  # one pass: no frames
+    r, _, _ = forecasting(config, clock)
+    r.pin_step(1)
+    r.render()
+    assert r.looks[0].effect == "solid"
+    clock.advance(15 * 60)
+    r.render()
+    assert r._pin is None and r.looks[0].effect == "cycle"
+
+
+def test_now_releases_the_pin(config, clock):
+    r, _, fcf = forecasting(config, clock)
+    clock.advance(fcf.steps(config.data)["seconds"] * 1.5)  # the cycle on +3h
+    r.pin_step(2)
+    assert r.pin_step(0) == UNPINNED_NOW  # back at Now, cycling
+    assert r.looks[0].effect == "cycle"
+
+
+def test_now_starts_the_steps_over_even_with_nothing_held(config, clock):
+    r, _, fcf = forecasting(config, clock)
+    clock.advance(fcf.steps(config.data)["seconds"] * 2.5)  # the cycle on +6h
+    revision = r.revision
+    assert r.pin_step(0) == UNPINNED_NOW and r.revision == revision + 1
+
+
+def test_a_pin_left_from_another_visualizer_is_dropped_without_a_rebuild(config, clock):
+    """
+    A pin whose visualizer is no longer the active one (a change racing pin_step()) must not restart the active
+    forecast's steps when it runs out, nor be reported or keep auto-rotate waiting.
+    """
+    from metarmap import renderer
+
+    r, _, fcf = forecasting(config, clock)
+    clock.advance(fcf.steps(config.data)["seconds"] * 1.5)  # the cycle on +3h
+    r._pin = renderer._Pin(FLIGHT, 2, clock.monotonic() + 60)
+    revision = r.revision
+    assert r.holding is False and r._pin is None and r.revision == revision
+    assert r.step()["index"] == 1 and r.step()["pinned"] is False
+    r._pin = renderer._Pin(FLIGHT, 2, clock.monotonic() - 1)  # one that ran out
+    r.expire_pin()
+    assert r._pin is None and r.revision == revision and r.step()["index"] == 1
+
+
+def test_holding_says_whether_a_step_is_held(config, clock):
+    r, _, _ = forecasting(config, clock)
+    assert r.holding is False
+    r.pin_step(1)
+    assert r.holding is True
+    clock.advance(15 * 60)
+    assert r.holding is False and r._pin is None
+
+
+def test_picking_the_held_step_again_restarts_its_time(config, clock):
+    r, _, _ = forecasting(config, clock)
+    r.pin_step(2)
+    clock.advance(600)
+    revision = r.revision
+    assert r.pin_step(2)["pinSecondsLeft"] == 15 * 60
+    assert r.revision == revision  # the same looks: not rebuilt
+    assert r.pin_step(1)["pinnedIndex"] == 1 and r.revision == revision + 1
+
+
+def test_another_visualizer_ends_the_pin(config, clock):
+    r, _, _ = forecasting(config, clock)
+    r.pin_step(2)
+    r.visualizer = 0
+    assert r._pin is None and r.step() is None
+    r.visualizer = 1
+    assert r.step() == UNPINNED_NOW and r.looks[0].effect == "cycle"
+
+
+def test_new_data_and_settings_keep_the_pin(config, clock):
+    r, strip, _ = forecasting(config, clock)
+    r.pin_step(2)
+    r.update_data(SimpleNamespace(data=forecast_data()))
+    r.refresh()  # a settings change
+    assert r.step()["pinnedIndex"] == 2
+    draw_frame(r)
+    assert strip[0] == flightcategory.COLORS["IFR"]
+
+
+def test_only_a_stepping_visualizer_can_be_pinned(config, clock):
+    from metarmap import renderer
+
+    r, _ = make(config, clock)
+    with pytest.raises(renderer.NoSteps, match="Flight Category has no forecast steps"):
+        r.pin_step(1)
+    r, _, _ = forecasting(config, clock)
+    for bad in (4, -1, True, "1", 1.0):
+        with pytest.raises(ValueError, match="from 0 to 3"):
+            r.pin_step(bad)
+    assert r._pin is None
 
 
 def test_the_legend_is_built_outside_the_lock(config, clock, monkeypatch):

@@ -240,6 +240,9 @@ class VisualizerSettings(_Section):
     # counts the TEMPO and PROB groups of a TAF (the worst category in effect) or only the base forecast
     forecast_step_seconds: int = setting(6, between=(2, 30), unit=" s")
     forecast_include_tempo: bool = True
+    # the forecast time picker (POST /api/forecast-step): how long a step picked on the web pages is held on the
+    # LEDs before they step by themselves again
+    forecast_pin_minutes: int = setting(15, between=(1, 120), unit=" min")
     # the legends on Home, Map and Remote list only what the LEDs are showing now (e.g. only VFR and MVFR)
     legend_in_use_only: bool = False
 

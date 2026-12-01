@@ -33,5 +33,8 @@ class Rotation:
         return min(runs).timestamp() if runs else None  # schedule's times are the map's local time
 
     def rotate(self):
+        if self.renderer.holding:  # a forecast step picked on the pages: shown until it's let go or runs out
+            log.info("auto-rotate waits: a forecast step is held")
+            return
         rotate = self.config.data.visualizer.auto_rotate
         self.renderer.visualizer_next(skip_exclusive=True, skip=rotate.skip, skip_dark=rotate.skip_dark)
