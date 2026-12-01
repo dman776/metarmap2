@@ -226,6 +226,24 @@ def test_auto_rotate_keeps_its_pace(make_app):
     assert 29 <= due_in(app) <= 30  # one job, the next change a whole delay away
 
 
+def test_auto_rotate_waits_while_a_forecast_step_is_held(make_app):
+    """A step picked on the pages stays until it's let go or runs out; a visualizer picked by hand still ends it."""
+    app = make_app(**{"visualizer.auto_rotate.enabled": True, "visualizer.auto_rotate.delay_seconds": 30})
+    renderer = app.renderer
+    renderer.visualizer = "flight_category_forecast"
+    held = renderer.visualizer[0]
+    renderer.pin_step(2)
+    app.rotation.rotate()
+    assert renderer.visualizer[0] == held and renderer.step()["pinnedIndex"] == 2
+    renderer._pin.until = 0  # its time is up
+    app.rotation.rotate()
+    assert renderer.visualizer[0] != held
+    renderer.visualizer = "flight_category_forecast"
+    renderer.pin_step(1)
+    renderer.visualizer_next()  # by hand
+    assert renderer.visualizer[0] != held and renderer._pin is None
+
+
 def test_a_change_by_hand_with_auto_rotate_off_schedules_nothing(make_app):
     app = make_app()
     app.renderer.visualizer_next()
@@ -256,7 +274,7 @@ def dark_for(monkeypatch, *ids):
     monkeypatch.setattr(
         visualizer,
         "looks",
-        lambda vis, codes, data, settings: [
+        lambda vis, codes, data, settings, step=None: [
             Look.off() if vis.id in ids else Look.solid((255, 255, 255)) for _ in codes
         ],
     )

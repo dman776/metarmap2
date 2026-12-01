@@ -2,10 +2,14 @@
 <div style="display: flex; flex-direction: column; gap: 10px">
     <div class="lbl">What the pixels mean</div>
     % if defined('step') and step:
-    <ol class="steps" aria-label="Forecast step">
+    <ol class="steps" aria-label="Forecast time">
+        % held = step.get('pinned') and step.get('pinnedIndex') is not None
         % for n, label in enumerate(step['labels']):
-        <li{{!' class="on"' if n == step['index'] else ''}}>{{label}}</li>
+        %   here = n == (step['pinnedIndex'] if held else step['index'])
+        %   pressed = here if held else n == 0
+        <li data-step="{{n}}"{{!' class="' + ('held' if held else 'on') + '"' if here else ''}}><button type="button" aria-pressed="{{'true' if pressed else 'false'}}"{{!' aria-current="step"' if here and not held else ''}}>{{label}}</button></li>
         % end
+        <li class="steps-note" role="presentation"{{!'' if held else ' hidden'}}>{{('Holding ' + step['labels'][step['pinnedIndex']]) if held else ''}}</li>
     </ol>
     % end
     <ul class="legend">

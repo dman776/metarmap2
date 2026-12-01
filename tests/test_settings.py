@@ -31,6 +31,14 @@ def test_missing_keys_get_defaults():
     assert s.display_screen.delay == 5.0
 
 
+def test_a_picked_forecast_step_is_held_15_minutes_unless_set():
+    """An older file has no visualizer.forecast_pin_minutes: the default."""
+    assert Settings().visualizer.forecast_pin_minutes == 15
+    assert Settings.from_dict({"visualizer": {"active": "wind"}}).visualizer.forecast_pin_minutes == 15
+    # hand-edited out of range: the default, as for forecast_step_seconds
+    assert Settings.from_dict({"visualizer": {"forecast_pin_minutes": 500}}).visualizer.forecast_pin_minutes == 15
+
+
 def test_visualizer_transition_is_cut_unless_set():
     """An older file has no visualizer.transition: the LEDs change at once, as before."""
     assert Settings().visualizer.transition == "cut"
@@ -238,6 +246,12 @@ def test_every_numbered_visualizer_still_exists():
         ("visualizer.transition", "wipe", "visualizer.transition: 'wipe' is not one of cut, dissolve, dip"),
         ("speech.timeout", "4", "speech.timeout: '4' is not between 5 and 300 s"),
         ("speech.timeout", "301", "speech.timeout: '301' is not between 5 and 300 s"),
+        ("visualizer.forecast_pin_minutes", "0", "visualizer.forecast_pin_minutes: '0' is not between 1 and 120 min"),
+        (
+            "visualizer.forecast_pin_minutes",
+            "121",
+            "visualizer.forecast_pin_minutes: '121' is not between 1 and 120 min",
+        ),
     ],
 )
 def test_set_checks_the_rule(key, value, error):
@@ -256,6 +270,8 @@ def test_set_checks_the_rule(key, value, error):
         ("led.order", "RGB", "RGB"),
         ("tfr.nearby_nm", "0", 0),
         ("geo.map.traffic_seconds", "60", 60),
+        ("visualizer.forecast_pin_minutes", "120", 120),
+        ("visualizer.forecast_pin_minutes", "1", 1),
         ("led.quiet_hours.end", "06:30", "06:30"),
         ("update.branch", "feature/x", "feature/x"),
         ("display_screen.shows", "visualizer", "visualizer"),

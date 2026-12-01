@@ -2984,15 +2984,130 @@ def test_the_forecast_step_follows_the_clock(client):
     app = client.services
     client(f"/visualizer/{fcf.VISUALIZER.id}")
     live = json.loads(client("/api/live")[1])["visualizer"]
-    assert live["step"] == {"labels": ["Now", "+3h", "+6h", "+12h"], "index": 0, "prefix": "FC"}
+    assert live["step"] == {
+        "labels": ["Now", "+3h", "+6h", "+12h"],
+        "index": 0,
+        "prefix": "FC",
+        "pinned": False,
+        "pinnedIndex": None,
+        "pinSecondsLeft": None,
+    }
     body = client("/map/legend")[1]
+    assert '<ol class="steps"' in body
+    # the steps are buttons (the Web and the Cockpit click them); Now is the one lit
     assert (
-        '<ol class="steps"' in body
-        and '<li class="on">Now</li><li>+3h</li>'.replace("</li><li>", "</li>\n        <li>") in body
+        '<li data-step="0" class="on"><button type="button" aria-pressed="true" aria-current="step">Now</button></li>'
+        in body
     )
+    assert '<li data-step="1"><button type="button" aria-pressed="false">+3h</button></li>' in body
+    assert '<li class="steps-note" role="presentation" hidden>' in body
     assert client("/visualizer/flight_category") and json.loads(client("/api/live")[1])["visualizer"]["step"] is None
     assert 'class="steps"' not in client("/map/legend")[1]
     assert app.renderer.step() is None
+
+
+def test_a_forecast_step_can_be_held_and_let_go(client):
+    """POST /api/forecast-step: the forecast time picker. No login needed, like picking a visualizer."""
+    client("/visualizer/flight_category_forecast")
+    held = client.json("/api/forecast-step", method="POST", body={"index": 2}, auth=False)
+    assert held["ok"] is True
+    step = held["step"]
+    assert step["index"] == step["pinnedIndex"] == 2 and step["pinned"] is True
+    assert step["labels"] == ["Now", "+3h", "+6h", "+12h"] and step["prefix"] == "FC"
+    assert 0 < step["pinSecondsLeft"] <= 15 * 60
+    live = json.loads(client("/api/live")[1])["visualizer"]["step"]
+    assert live["pinned"] is True and live["pinnedIndex"] == 2 and live["index"] == 2
+    now = client.json("/api/forecast-step", method="POST", body={"index": 0}, auth=False)["step"]
+    assert now["pinned"] is False and now["pinnedIndex"] is None and now["pinSecondsLeft"] is None
+    assert now["index"] == 0
+
+
+@pytest.mark.parametrize(
+    "body, status, reason",
+    [
+        ({"index": 4}, 400, "invalid"),
+        ({"index": -1}, 400, "invalid"),
+        ({"index": "2"}, 400, "invalid"),
+        ({"index": True}, 400, "invalid"),
+        ({"index": 1.5}, 400, "invalid"),
+        ({}, 400, "invalid"),
+        ([2], 400, "invalid"),
+    ],
+)
+def test_a_forecast_step_that_isnt_one_is_refused(client, body, status, reason):
+    client("/visualizer/flight_category_forecast")
+    code, text = client("/api/forecast-step", method="POST", body=body)
+    assert code == status and client.headers["Content-Type"] == "application/json"
+    answer = json.loads(text)
+    assert answer["reason"] == reason and answer["error"]
+    assert client.services.renderer.step()["pinned"] is False
+
+
+def test_a_visualizer_without_steps_cant_be_held(client):
+    client("/visualizer/flight_category")
+    code, text = client("/api/forecast-step", method="POST", body={"index": 1})
+    assert code == 409
+    assert json.loads(text) == {"error": "Flight Category has no forecast steps to hold", "reason": "no_steps"}
+
+
+@pytest.mark.parametrize(
+    "raw, content_type",
+    [
+        (b"{index: 2", "application/json"),  # bottle answers JSON it can't parse with its own HTML 400
+        (b'{"index": 2}', "text/plain"),  # not sent as JSON
+        (b"", "application/json"),
+    ],
+)
+def test_a_forecast_step_not_sent_as_json_is_refused_in_json(client, raw, content_type):
+    client("/visualizer/flight_category_forecast")
+    environ = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/api/forecast-step",
+        "QUERY_STRING": "",
+        "SERVER_NAME": "test",
+        "SERVER_PORT": "80",
+        "SERVER_PROTOCOL": "HTTP/1.1",
+        "wsgi.url_scheme": "http",
+        "wsgi.input": io.BytesIO(raw),
+        "wsgi.errors": io.StringIO(),
+        "CONTENT_LENGTH": str(len(raw)),
+        "CONTENT_TYPE": content_type,
+    }
+    answer = []
+    body = b"".join(client.app(environ, lambda status, headers, exc_info=None: answer.append((status, headers))))
+    status, headers = answer[0]
+    assert status.startswith("400") and dict(headers)["Content-Type"] == "application/json"
+    assert json.loads(body)["reason"] == "invalid"
+    assert client.services.renderer.step()["pinned"] is False
+
+
+def test_a_forecast_step_needs_a_post(client):
+    assert client("/api/forecast-step")[0] == 405
+
+
+# /api/live's visualizer.step (and /api/forecast-step's step): the Web, Cockpit and Copilot read these; none may go
+# or change name
+STEP_KEYS = {"labels", "index", "prefix", "pinned", "pinnedIndex", "pinSecondsLeft"}
+
+
+@pytest.mark.parametrize("index", [0, 3])
+def test_the_step_keeps_its_fields(client, index):
+    client("/visualizer/precipitation_forecast")
+    answer = client.json("/api/forecast-step", method="POST", body={"index": index}, auth=False)
+    assert set(answer) == {"ok", "step"} and set(answer["step"]) == STEP_KEYS
+    assert set(json.loads(client("/api/live")[1])["visualizer"]["step"]) == STEP_KEYS
+
+
+def test_how_long_a_step_is_held_is_a_setting(client):
+    assert client.json("/api/status", auth=False)["config"]["visualizer.forecast_pin_minutes"] == 15
+    assert client("/config/edit/visualizer.forecast_pin_minutes/60")[0] == 200
+    assert client.json("/api/status", auth=False)["config"]["visualizer.forecast_pin_minutes"] == 60
+    assert client("/config/edit/visualizer.forecast_pin_minutes/121")[0] == 400
+    body = client("/config")[1]
+    assert 'data-key="visualizer.forecast_pin_minutes"' in body and '<option value="60" selected>1 hour' in body
+    client("/visualizer/flight_category_forecast")
+    step = client.json("/api/forecast-step", method="POST", body={"index": 1}, auth=False)["step"]
+    assert 59 * 60 < step["pinSecondsLeft"] <= 60 * 60
 
 
 def test_config_lightning_forecast_toggle_renders_under_lightning_animation(client):
@@ -3030,6 +3145,7 @@ def test_config_visualizers_tab_has_a_card_for_each_visualizer_with_settings(cli
     assert found["Flight Category"] == {"visualizer.estimated_category_breathing"}
     assert found["Forecast"] == {
         "visualizer.forecast_step_seconds",
+        "visualizer.forecast_pin_minutes",
         "visualizer.forecast_include_tempo",
         "lightning.forecast",
     }
@@ -3272,3 +3388,22 @@ def test_transition_select_on_the_config_page(client):
     assert client.json("/api/status", auth=False)["config"]["visualizer.transition"] == "dissolve"
     assert '<option value="dissolve" selected>Dissolve</option>' in client("/config")[1]
     assert client("/config/edit/visualizer.transition/fade")[0] == 400
+
+
+def test_the_legend_shows_a_held_forecast_step_apart_from_the_auto_one():
+    """legend.tpl: a pinned step is 'held' with a note; the auto step is 'on'; Cockpit and Map share the template."""
+    import bottle
+
+    templates = pathlib.Path(__file__).parent.parent / "src" / "metarmap" / "web" / "templates"
+    tpl = bottle.SimpleTemplate(name="legend.tpl", lookup=[str(templates)])
+    row = {"colors": ["#fff"], "effect": "solid", "period": 0, "key": "k", "label": "L", "detail": "d"}
+    labels = ["Now", "+3h", "+6h", "+12h"]
+    held = tpl.render(legend=[row], step={"labels": labels, "index": 0, "pinned": True, "pinnedIndex": 2})
+    assert '<li data-step="2" class="held"><button type="button" aria-pressed="true">+6h' in held
+    assert 'class="on"' not in held and "aria-current" not in held and held.count('aria-pressed="true"') == 1
+    assert '<li class="steps-note" role="presentation">Holding +6h</li>' in held
+    auto = tpl.render(legend=[row], step={"labels": labels, "index": 1, "pinned": False, "pinnedIndex": None})
+    assert '<li data-step="1" class="on"><button type="button" aria-pressed="false" aria-current="step">' in auto
+    assert "held" not in auto and '<li data-step="0"><button type="button" aria-pressed="true">Now' in auto
+    for page in ("map.tpl", "cockpit.tpl"):
+        assert 'include("legend.tpl"' in (templates / page).read_text()

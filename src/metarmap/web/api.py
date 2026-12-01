@@ -23,6 +23,7 @@ from metarmap.decode import decode, summary
 from metarmap.delays import CLOSED, FOREVER, NORMAL, describe
 from metarmap.discovery import map_name
 from metarmap.models import Report
+from metarmap.renderer import NoSteps
 from metarmap.speech import SpeechError, configured
 from metarmap.spoken import spoken
 from metarmap.visualizers import advisories as advisories_vis
@@ -120,6 +121,7 @@ def _status_config(cfg):
         "visualizer.estimated_category_breathing": cfg.visualizer.estimated_category_breathing,
         "visualizer.forecast_step_seconds": cfg.visualizer.forecast_step_seconds,
         "visualizer.forecast_include_tempo": cfg.visualizer.forecast_include_tempo,
+        "visualizer.forecast_pin_minutes": cfg.visualizer.forecast_pin_minutes,
         "visualizer.legend_in_use_only": cfg.visualizer.legend_in_use_only,
         "lightning.animation": cfg.lightning.animation,
         "lightning.color": cfg.lightning.color,
@@ -280,7 +282,8 @@ def live(services: Services, now=None, leds=None):
             # legendInUseOnly (visualizer.legend_in_use_only)
             "legendInUse": renderer.legend_in_use(),
             "legendInUseOnly": services.config.data.visualizer.legend_in_use_only,
-            # a stepping visualizer's step now ({"labels": [...], "index": n}), else null
+            # a stepping visualizer's step now ({"labels": [...], "index": n, "prefix", "pinned", "pinnedIndex",
+            # "pinSecondsLeft": Renderer.step()), else null
             "step": renderer.step(),
         },
         "fetch": fetch_schedule(services),
@@ -682,6 +685,33 @@ def icon_mask(name):
     return data
 
 
+def forecast_step(services: Services):
+    """
+    POST /api/forecast-step {"index": n}: the forecast time picker. 1 to 3 hold the LEDs (and so the web map, the
+    Cockpit and the Copilot) at +3h, +6h or +12h for visualizer.forecast_pin_minutes; 0 (Now) lets them step by
+    themselves again, from Now. Answers {"ok": true, "step": /api/live's visualizer.step}. Needs no login, like
+    picking a visualizer. Errors are JSON, {"error", "reason"}: 400 "invalid" (not a JSON object with a whole
+    number index the visualizer has), 409 "no_steps" (the visualizer running has no steps).
+    """
+    try:
+        data = bottle.request.json
+    except (ValueError, bottle.HTTPError):  # bottle raises its own (HTML) 400 for JSON it can't parse
+        data = None
+    index = data.get("index") if isinstance(data, dict) else None
+    if isinstance(index, bool) or not isinstance(index, int):
+        bottle.response.status = 400
+        return as_json({"error": 'Send {"index": n} as JSON, n a whole number (0 is Now)', "reason": "invalid"})
+    try:
+        step = services.renderer.pin_step(index)
+    except NoSteps as e:
+        bottle.response.status = 409
+        return as_json({"error": str(e), "reason": "no_steps"})
+    except ValueError as e:
+        bottle.response.status = 400
+        return as_json({"error": str(e), "reason": "invalid"})
+    return as_json({"ok": True, "step": step})
+
+
 def byte_range(body: bytes) -> bytes:
     """`body`, or the part a Range header asks for (206). Safari (iPhone, iPad) plays an <audio> only from a server
     that answers ranges: it asks for bytes 0-1 first, then the rest. The speech cache keeps the repeats cheap."""
@@ -707,6 +737,7 @@ def add_routes(app, services: Services, site):
     # :path, so a name with a / in it is a 400 here rather than some other route's 404
     app.route("/api/icon/<name:path>", "GET", icon_mask)
     app.route("/api/live", "GET", lambda: as_json_text(live_json(services, leds)))
+    app.route("/api/forecast-step", "POST", lambda: forecast_step(services))
     app.route(
         "/api/advisories", "GET", lambda: as_json(advisories(services) or bottle.abort(404, "No G-AIRMETs or SIGMETs"))
     )

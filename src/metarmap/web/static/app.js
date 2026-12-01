@@ -20,6 +20,107 @@
         btn.setAttribute('aria-busy', on ? 'true' : 'false');
     }
 
+
+    // ---- the forecast step picker: the legend's Now / +3h / +6h / +12h buttons (legend.tpl), on Home, the Map page and
+    // the Cockpit. Each page's poll calls metarmapSteps.mark(root, live.visualizer.step); the poll is the truth, a click
+    // only shows its answer at once. -------------------------------------------------------------------------------
+    function stepsClock(sec) {
+        sec = Math.max(0, Math.round(sec));
+        return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+
+    // step: /api/live's visualizer.step ({labels, index, pinned, pinnedIndex, pinSecondsLeft}), or null
+    function markSteps(root, step) {
+        const lists = (root || document).querySelectorAll('.steps');
+        for (let l = 0; l < lists.length; l++) {
+            const list = lists[l];
+            const items = list.querySelectorAll('li[data-step]');
+            const held = !!step && !!step.pinned && step.pinnedIndex !== null && step.pinnedIndex !== undefined;
+            for (let i = 0; i < items.length; i++) {
+                const li = items[i];
+                const here = !!step && i === (held ? step.pinnedIndex : step.index);
+                li.classList.toggle('on', here && !held);
+                li.classList.toggle('held', here && held);
+                const btn = li.querySelector('button');
+                if (btn) {
+                    // pressed: the held step, or Now when nothing is held; the step the cycle is on is only "current"
+                    btn.setAttribute('aria-pressed', !!step && (held ? here : i === 0) ? 'true' : 'false');
+                    if (here && !held) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
+                    if (!btn.dataset.busy) btn.disabled = !step;
+                }
+            }
+            let note = list.querySelector('.steps-note');
+            if (!note) {
+                note = document.createElement('li');
+                note.className = 'steps-note';
+                note.setAttribute('role', 'presentation');
+                list.appendChild(note);
+            }
+            if (held) {
+                const label = step.labels[step.pinnedIndex];
+                const left = step.pinSecondsLeft;
+                note.textContent = 'Holding ' + label + (typeof left === 'number' ? ', back to auto in ' + stepsClock(left) : '');
+            } else {
+                note.textContent = '';
+            }
+            note.hidden = !held;
+        }
+    }
+
+    function stepsSay(text) {
+        let box = document.getElementById('r-toast') || document.getElementById('steps-toast');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'steps-toast';
+            box.className = 'r-toast';
+            box.setAttribute('role', 'status');
+            box.setAttribute('aria-live', 'polite');
+            box.hidden = true;
+            document.body.appendChild(box);
+        }
+        box.textContent = text;
+        box.hidden = false;
+        clearTimeout(stepsSay.timer);
+        stepsSay.timer = setTimeout(function () { box.hidden = true; }, 3500);
+    }
+
+    // capture phase: Leaflet's legend box stops a click's bubbling so the map doesn't take it
+    document.addEventListener('click', async function (e) {
+        const btn = e.target.closest ? e.target.closest('.steps button') : null;
+        if (!btn || btn.disabled) return;
+        const li = btn.closest('li[data-step]');
+        const list = btn.closest('.steps');
+        if (!li || !list) return;
+        e.preventDefault();
+        const index = parseInt(li.dataset.step, 10);
+        btn.dataset.busy = '1';
+        btn.disabled = true;
+        try {
+            const res = await fetch('/api/forecast-step', {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({index: index}),
+            });
+            if (!res.ok) {
+                let msg = res.status + ' ' + res.statusText;
+                try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (err) { /* not JSON */ }
+                throw new Error(msg);
+            }
+            // the answer is {ok, step}: the Chart's step is the truth (Now restarts the cycle at Now)
+            let answer = null;
+            try { answer = await res.json(); } catch (err) { /* no body */ }
+            if (answer && answer.step) markSteps(document, answer.step);
+        } catch (err) {
+            console.error('[steps] pick failed', err);
+            stepsSay("Couldn't set the forecast time: " + err.message);
+        } finally {
+            delete btn.dataset.busy;
+            btn.disabled = false;
+        }
+    }, true);
+
+    window.metarmapSteps = {mark: markSteps};
+
     // <button data-call="/url" data-then="reload|home|dialog|restart|none" data-confirm="Are you sure?">
     document.addEventListener('click', async function (e) {
         const btn = e.target.closest('[data-call]');
@@ -505,8 +606,7 @@
                 if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
                 const live = await res.json();
                 const step = live.visualizer.step;  // a stepping visualizer's step now: Flight Category Forecast
-                const items = document.querySelectorAll('.steps li');
-                for (let i = 0; i < items.length; i++) items[i].classList.toggle('on', !!step && i === step.index);
+                markSteps(document, step);
                 const f = live.fetch;
                 if (f && f.fetched !== null && (pageFetched === null || f.fetched > pageFetched + 1)) {
                     window.location.reload();  // new METARs: show them

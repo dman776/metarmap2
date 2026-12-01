@@ -210,6 +210,7 @@ NOT_ON_LEDS = (
     "display_screen.shows",
     "visualizer.auto_rotate.skip",  # only who auto-rotate picks next
     "visualizer.transition",  # only how the next visualizer change looks
+    "visualizer.forecast_pin_minutes",  # only how long the next forecast step picked is held
 )
 # changes to what the OLED loop shows, or in which order; it starts over with the new list (names aren't on it)
 OLED_AIRPORTS = (

@@ -4,7 +4,7 @@ shares added over them.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, List, Optional
 
 from metarmap.models import Look, Report
@@ -64,6 +64,9 @@ class Visualizer:
                  through the same steps together (Flight Category Forecast), each lasting `seconds`, counted from when
                  the LEDs were built (Renderer.step()). The pages show which step is on, the Micro "<prefix> <label>".
                  None for the rest
+    step_look:   step_look(metar, settings, index) -> how one airport's LED looks held at step `index` (with steps):
+                 the forecast time picker's pin (Renderer.pin_step()). Only asked for an airport whose look steps
+                 (a cycle); a look that's the same all day stays as it is
     Lightning isn't a visualizer's job: looks() and legend() below add it to every one with a look per airport
     that doesn't opt out with lightning=False.
     """
@@ -81,6 +84,7 @@ class Visualizer:
     areas: Optional[str] = None
     lightning: bool = True
     steps: Optional[Callable[[Settings], dict]] = None
+    step_look: Optional[Callable[[Optional[Report], Settings, int], Look]] = None
 
     def __post_init__(self):
         if not ID.fullmatch(self.id):
@@ -97,6 +101,8 @@ class Visualizer:
             raise ValueError(f"visualizer {self.id}: covers_virtual is for a strip look")
         if self.areas is not None and self.areas not in AREAS:
             raise ValueError(f"visualizer {self.id}: areas {self.areas!r} is not one of {', '.join(AREAS)}")
+        if self.step_look is not None and self.steps is None:
+            raise ValueError(f"visualizer {self.id}: step_look is for a visualizer with steps")
 
     @property
     def exclusive(self) -> bool:
@@ -112,12 +118,12 @@ def strip_look(vis: Visualizer, settings: Settings) -> Optional[Look]:
     return vis.strip_look(settings) if vis.strip_look is not None else None
 
 
-def looks(vis, codes, data, settings: Settings) -> List[Look]:
+def looks(vis, codes, data, settings: Settings, step: Optional[int] = None) -> List[Look]:
     """
     One look per LED. codes: each LED's airport, in LED order ("" for none, which stays dark);
-    data: airport code -> METAR.
+    data: airport code -> METAR; step: the step a stepping visualizer is held at (see look()), None for its cycle.
     """
-    return [look(vis, data.get(code), settings) if code else Look.off() for code in codes]
+    return [look(vis, data.get(code), settings, step) if code else Look.off() for code in codes]
 
 
 def shows_lightning(vis: Visualizer, settings: Settings) -> bool:
@@ -131,12 +137,16 @@ def shows_lightning(vis: Visualizer, settings: Settings) -> bool:
     return vis.steps is None or settings.lightning.forecast
 
 
-def look(vis, metar, settings: Settings) -> Look:
+def look(vis, metar, settings: Settings, step: Optional[int] = None) -> Look:
     """
     One airport's look: the visualizer's, with lightning over it when the airport has some. Missing data is off
-    instead of a red blink with visualizer.missing_data_blink off.
+    instead of a red blink with visualizer.missing_data_blink off. step (a visualizer with step_look): a look that
+    steps (a cycle) is held at that step instead, still showing every legend entry its cycle does; one that's the
+    same all day (or missing data, or no report) is unchanged. Lightning goes over it as over the cycle.
     """
     base = vis.look(metar, settings)
+    if step is not None and vis.step_look is not None and base.effect == "cycle":
+        base = replace(vis.step_look(metar, settings, step), legend=base.legend)
     if not settings.visualizer.missing_data_blink and base == style.missing():
         base = Look.off().tagged(*base.legend)  # still the "missing" entry, which then says Off
     return (

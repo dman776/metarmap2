@@ -90,15 +90,17 @@ The Wind Direction visualizer, with wind barbs, over the radar background:
 ![The Wind Direction visualizer over live radar: each airport in the color of the direction its wind blows from, with a barb](docs/images/map_wind_direction_with_barbs.jpg)
 
 The two forecast visualizers step through now, +3h, +6h and +12h, all airports together, and the legend lights the step
-being shown. Flight Category Forecast, here on +6h, shows each airport's flight category as its TAF forecasts it (a dim
+being shown. The steps are buttons: click or tap **+3h**, **+6h** or **+12h** (on the Map page, Home or the Cockpit) to hold the
+Chart on that time, shown in yellow with a note counting down to when it goes back to stepping by itself, or **Now** to let it
+step again. Flight Category Forecast, here on +6h, shows each airport's flight category as its TAF forecasts it (a dim
 white is an airport with no TAF, or one that doesn't reach that far):
 
-![The Map page's Flight Category Forecast on its +6h step, with the legend's step bar and the Micro's copy saying FC +6h](docs/images/map_forecast_step.jpg)
+![The Map page's Flight Category Forecast with +6h held: the legend's step bar lit yellow with its countdown note, and the Micro's copy saying FC +6h](docs/images/map_forecast_step.jpg)
 
 Precipitation Forecast colors each airport by the weather its TAF forecasts (rain blue, snow white and so on), here on
-+3h over the Pacific Northwest:
++6h held (the step bar's button lit yellow, with its countdown note):
 
-![The Map page's Precipitation Forecast on its +3h step: airports in blue where rain is forecast](docs/images/map_precipitation_forecast.jpg)
+![The Map page's Precipitation Forecast with +6h held: the legend's step bar (Now, +3h, +6h, +12h) with +6h lit yellow](docs/images/map_precipitation_forecast.jpg)
 
 Click an airport for its weather in plain English, the raw METAR, or the METAR decoded line by line, with its
 remarks explained (lightning too: how often, what kind, how far and which way; those it can't read yet, like
@@ -144,7 +146,7 @@ that are below VFR. The METARs page lists every airport's report.
 With Flight Category Forecast active, the legend gets a step bar (Now, +3h, +6h, +12h) that follows the step the pixels
 are on:
 
-![The Home page with Flight Category Forecast active: its legend with the step bar on +6h](docs/images/page_home_forecast.png)
+![The Home page with Flight Category Forecast active: its legend with the step bar holding +6h](docs/images/page_home_forecast.png)
 
 ![The METARs page: every airport's flight category and raw report](docs/images/page_metars.png)
 
@@ -154,7 +156,7 @@ Settings save as you change them.
 
 ![Config, Physical display: the Chart pixels (data pin, color order, startup sequence, brightness, quiet hours) and the Micro](docs/images/config_physical_display.png)
 
-![Config, Visualizers: the global settings (default visualizer, missing data blink, legend items in use, lightning and its color, transition between visualizers, auto-rotate), then Flight Category, Forecast and TFR](docs/images/config_visualizers.png)
+![Config, Visualizers: the global settings (default visualizer, missing data blink, legend items in use, lightning and its color, transition between visualizers, auto-rotate), then Flight Category, Forecast (with Hold a picked step) and TFR](docs/images/config_visualizers.png)
 
 ![Config, Airports: the airport at each pixel, in the order the pixels are wired, with the Hidden pixel switch (pixels 3 and 7 are hidden)](docs/images/config_airports.png)
 
@@ -344,6 +346,11 @@ Changes save right away. To check the wiring order:
   by default)
 - how long the two forecast visualizers show each step, and whether they count a TEMPO or PROB group of the TAF
   (**Forecast step time**, **Forecast counts TEMPO and PROB**, in the **Forecast** card of Config > Visualizers)
+- how long a forecast step picked in the legend holds the Chart before it steps by itself again (**Hold a picked
+  step**, 15 minutes by default, in the same card). While a step is held the pixels show that step steadily (a
+  breathing light rain keeps breathing, lightning still flashes); an airport with no TAF shows the dim white, and one
+  whose forecast is the same all day is unchanged. Auto-rotate waits while a step is held; picking another
+  visualizer yourself lets go of it (picking the one already running changes nothing), and **Now** starts the steps over at Now; new METARs don't
 - whether the legends list only what the pixels are showing now (**Only show legend items in use**, off by
   default)
 - lightning: the animation on or off, its color (yellow or white), and whether the two forecast visualizers flash it (off by default)
@@ -511,6 +518,7 @@ curl http://metarmap.local/api/status                            # current state
 curl http://metarmap.local/api/version                           # just the software version (JSON)
 curl http://metarmap.local/brightness/0.25                       # set the pixels' brightness
 curl http://metarmap.local/visualizer/next                       # next visualizer
+curl -X POST -H 'Content-Type: application/json' -d '{"index": 2}' http://metarmap.local/api/forecast-step  # hold a forecast at +6h (0: Now)
 curl -u metar:map http://metarmap.local/config/edit/lightning.animation/false
 curl -u metar:map http://metarmap.local/config/edit/lightning.forecast/true   # lightning on the forecast visualizers too (off by default)
 ```

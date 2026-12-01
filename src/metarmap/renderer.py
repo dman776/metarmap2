@@ -3,6 +3,7 @@ Drives the LED strip: turns the active visualizer's looks into animations and ru
 """
 
 import logging
+import math
 import threading
 import time
 from contextlib import contextmanager
@@ -149,6 +150,17 @@ def rgb(color):
     return tuple(color)
 
 
+class NoSteps(Exception):
+    """pin_step() on a visualizer with no steps (only the forecast visualizers have them)."""
+
+
+class _Pin:
+    """A step held by pin_step(): for which visualizer, which step, and until when (Clock.monotonic)."""
+
+    def __init__(self, vis, index, until):
+        self.vis, self.index, self.until = vis, index, until
+
+
 def blend(start, end, t):
     """The color `t` (0 to 1) of the way from `start` to `end`."""
     return tuple(int(round(a + (b - a) * t)) for a, b in zip(start, end))
@@ -221,6 +233,8 @@ class Renderer:
         # when (Clock.monotonic: the wall clock can jump back) the steps of a stepping visualizer started, and for
         # which visualizer; set by _rebuild()
         self._started, self._started_for = self._clock.monotonic(), None
+        # the step pin_step() holds the LEDs at (the forecast time picker), until it expires; None: they step
+        self._pin: Optional[_Pin] = None
         # numbers the rebuilds in the order they start, and the one whose looks are in: an older one never replaces a
         # newer one's (one that fails leaves the older one's in)
         self._generation = self._installed = 0
@@ -260,7 +274,8 @@ class Renderer:
         """
         New looks and animations from the data, settings and visualizer. keep_step (new data only): a stepping
         visualizer (Flight Category Forecast) goes on at the step it's on instead of starting again at Now.
-        transition (another visualizer): the LEDs change to it as visualizer.transition says.
+        transition (another visualizer): the LEDs change to it as visualizer.transition says. A step held by
+        pin_step() is held in the new looks too.
         """
         # web threads (a visualizer picked, a setting changed) and the fetch's thread can rebuild at the same time
         with self._lock:
@@ -271,6 +286,8 @@ class Renderer:
         settings = self._config.data
         strip_look = visualizer.strip_look(vis, settings)
         lit = settings.led.count
+        pin = self._pin
+        held = pin.index if pin is not None and pin.vis is vis else None
         # the steps of a stepping visualizer count from here; new data keeps the count (step(), at_time())
         keep = keep_step and vis.steps is not None and self._started_for is vis
         started = self._started if keep else self._clock.monotonic()
@@ -278,7 +295,7 @@ class Renderer:
             # with no LEDs (virtual airports only) a strip left open on a Pi has nothing to animate
             looks, animations = [], [animation_for(strip_look, self._pixels)] if lit else []
         else:
-            looks = visualizer.looks(vis, [a.code for a in settings.airports], data, settings)
+            looks = visualizer.looks(vis, [a.code for a in settings.airports], data, settings, held)
             # the virtual airports (after led.count) have no LED; their looks are for the web map. A strip still
             # longer than led.count (a NeoPixel strip until the restart) keeps its extra LEDs dark
             elapsed = max(0.0, self._clock.monotonic() - started)
@@ -403,16 +420,100 @@ class Renderer:
     def step(self):
         """
         Which step a stepping visualizer (Visualizer.steps: Flight Category Forecast) is on now, as {"labels": [...],
-        "index": n}, counted from when the LEDs were last built; None for any other visualizer.
+        "index": n, "prefix": "FC", "pinned": bool, "pinnedIndex": n or None, "pinSecondsLeft": s or None}, counted
+        from when the LEDs were last built; None for any other visualizer. While pin_step() holds a step, index is
+        that step and pinSecondsLeft how long it's still held (whole seconds, rounded up).
         """
+        self.expire_pin()
         vis, _, started = self._shown()
         if vis.steps is None or vis.look is None:
             return None
         steps = vis.steps(self._config.data)
         seconds = steps["seconds"]
-        elapsed = max(0.0, self._clock.monotonic() - started)
-        index = int((elapsed % (len(steps["labels"]) * seconds)) // seconds)
-        return {"labels": steps["labels"], "index": index, "prefix": steps.get("prefix", "")}
+        pin = self._pin
+        now = self._clock.monotonic()
+        pinned_index: Optional[int]
+        seconds_left: Optional[int]
+        if pin is not None and pin.vis is vis:
+            index, pinned_index, seconds_left = pin.index, pin.index, max(0, math.ceil(pin.until - now))
+        else:
+            elapsed = max(0.0, now - started)
+            index = int((elapsed % (len(steps["labels"]) * seconds)) // seconds)
+            pinned_index = seconds_left = None
+        return {
+            "labels": steps["labels"],
+            "index": index,
+            "prefix": steps.get("prefix", ""),
+            "pinned": pinned_index is not None,
+            "pinnedIndex": pinned_index,
+            "pinSecondsLeft": seconds_left,
+        }
+
+    def pin_step(self, index):
+        """
+        Holds the active stepping visualizer's LEDs at step `index` (the forecast time picker: 1 is +3h) for
+        visualizer.forecast_pin_minutes, instead of stepping; 0 (Now) is release_step(). Picking the step held now
+        starts its time again. Each airport whose look steps shows that step's look (Visualizer.step_look: one with
+        no forecast there its dim white), with lightning over it as before; a look that's the same all day is
+        unchanged. Kept through new data and settings changes, and auto-rotate waits (holding); ended by another
+        visualizer picked, release_step() or its time running out (expire_pin()). Returns step(). Raises NoSteps for
+        a visualizer with no steps, ValueError for a step it doesn't have.
+        """
+        with self._lock:
+            vis = self._vis
+            if vis.steps is None or vis.look is None:
+                raise NoSteps(f"{vis.name} has no forecast steps to hold")
+            labels = vis.steps(self._config.data)["labels"]
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(labels):
+                raise ValueError(f"The step is a whole number from 0 to {len(labels) - 1}")
+            if index > 0:
+                before = self._pin
+                until = self._clock.monotonic() + self._config.data.visualizer.forecast_pin_minutes * 60
+                self._pin = _Pin(vis, index, until)
+                same = before is not None and before.vis is vis and before.index == index
+        if index == 0:
+            return self.release_step()
+        if not same:
+            log.info(f"holding {vis.name} at {labels[index]}")
+            self._rebuild(keep_step=True)  # cut to it; the cycle's count goes on underneath
+        return self.step()
+
+    def release_step(self):
+        """
+        The picker's Now: lets go of a step pin_step() holds, and starts the active stepping visualizer's steps over
+        at Now, held or not (a visualizer without steps is left alone). Returns step().
+        """
+        with self._lock:
+            self._pin = None  # a pin left over from another visualizer goes too
+            steps = self._vis.steps is not None and self._vis.look is not None
+        if steps:
+            log.info("the forecast steps start over at Now, by themselves")
+            self._rebuild()
+        return self.step()
+
+    @property
+    def holding(self):
+        """Whether pin_step() holds the active visualizer at a step now (auto-rotate waits meanwhile)."""
+        self.expire_pin()
+        pin = self._pin
+        return pin is not None and pin.vis is self._vis
+
+    def expire_pin(self):
+        """
+        Ends a pin_step() whose time is up: the LEDs step by themselves again, from Now. render() calls it each time
+        round (about once a second) and step() before it answers, so a pin that's over is never reported.
+        """
+        pin = self._pin
+        if pin is None or (pin.vis is self._vis and self._clock.monotonic() < pin.until):
+            return
+        with self._lock:
+            if self._pin is not pin:  # released or replaced meanwhile
+                return
+            self._pin = None
+            if pin.vis is not self._vis:  # another visualizer's (it changed meanwhile): its looks aren't in
+                return
+        log.info("the held forecast step's time is up: the steps go on by themselves")
+        self._rebuild()
 
     @property
     def strip_look(self):
@@ -513,6 +614,7 @@ class Renderer:
         end of a locate() pulse reach the LEDs at once. A locate() pulse is drawn in the same frames, over its LED.
         """
         try:
+            self.expire_pin()  # a held forecast step whose time is up is rebuilt now: at most a second late
             built = self._animations
             tick = self.frame_seconds()
             until = monotonic_ms() + RENDER_SECONDS * 1000
@@ -726,9 +828,12 @@ class Renderer:
     def visualizer(self, key):
         """Switches to a visualizer by its id ("wind") or number (3, "3"). Raises LookupError if there's none."""
         number = index_of(key, self._visualizers)
-        changed = number != self.active_visualizer
-        self._vis = self._visualizers[number]
-        self.active_visualizer = number
+        with self._lock:  # with the pin: pin_step() reads _vis in the lock, so no pin outlives its visualizer
+            changed = number != self.active_visualizer
+            if changed:
+                self._pin = None  # a held forecast step is the visualizer's own: the next one steps by itself
+            self._vis = self._visualizers[number]
+            self.active_visualizer = number
         self._rebuild(transition=changed)  # refresh() rebuilds the same one: no transition
         if changed:
             for callback in list(self._subscribers):
