@@ -197,6 +197,7 @@ def schedule_jobs(app: App):
     app.rotation.schedule()
     # a visualizer picked by hand (or the previous/next buttons) gets the full auto-rotate delay before the next change
     app.renderer.subscribe(app.rotation.schedule)
+    app.display.rotation_remaining = app.rotation.remaining  # the Micro's countdown bar in Visualizer mode
     app.renderer.subscribe(app.display.visualizer_changed)  # the Micro's Visualizer mode shows the new one
 
 
@@ -237,11 +238,16 @@ def wire_config(app: App):
     # reprocessed: the TFRs near each airport, measured with the new distance; a mock METAR in place of the real one
     on(("tfr.nearby_nm", "airports.mock", "visualizer.forecast_include_tempo"), lambda keys: app.feeds.show_areas())
     on("*", lambda keys: renderer.refresh() if any(not _matches(k, NOT_ON_LEDS) for k in keys) else None)
+
     # (the skip list is read at each rotation: changing it neither restarts the countdown nor refreshes the LEDs)
-    on(
-        "visualizer.auto_rotate.*",
-        lambda keys: app.rotation.schedule() if any(k != "visualizer.auto_rotate.skip" for k in keys) else None,
-    )
+    def auto_rotate_changed(keys):
+        if all(k == "visualizer.auto_rotate.skip" for k in keys):
+            return
+        app.rotation.schedule()
+        # the Micro's countdown bar (Visualizer mode) starts, stops or starts over now, not at the loop's next look
+        app.display.visualizer_changed()
+
+    on("visualizer.auto_rotate.*", auto_rotate_changed)
 
     def quiet_hours_changed(keys):
         app.lighting.schedule_quiet_hours()

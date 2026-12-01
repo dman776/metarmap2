@@ -541,9 +541,30 @@
         }
         oled.hidden = false;
         const screen = display.screen;
-        const key = JSON.stringify(screen) + display.on;
-        if (key === lastScreenKey) return;
-        lastScreenKey = key;
+        // the auto-rotate countdown (screen.bar, 0-128) changes every second: drawn on its own, so the rest isn't rebuilt
+        const key = JSON.stringify(screen, function (k, v) { return k === 'bar' ? undefined : v; }) + display.on;
+        if (key !== lastScreenKey) {
+            lastScreenKey = key;
+            drawOled(screen, display);
+        }
+        setOledBar(screen);
+    }
+    // a 2 of 64 rows strip along the bottom, from the left, bar/128 of the width, as the Micro draws it
+    function setOledBar(screen) {
+        const el = oled.querySelector('.oled-screen');
+        let bar = el.querySelector('.o-bar');
+        if (!screen || !screen.bar) {
+            if (bar) bar.remove();
+            return;
+        }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'o-bar';
+            el.appendChild(bar);
+        }
+        bar.style.width = Math.min(screen.bar, 128) / 128 * 100 + '%';
+    }
+    function drawOled(screen, display) {
         const el = oled.querySelector('.oled-screen');
         el.textContent = '';
         if (!screen) {

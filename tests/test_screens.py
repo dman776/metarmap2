@@ -11,7 +11,7 @@ from conftest import airports
 from metarmap.models import Report, SkyLayer
 from metarmap.oled import screens
 from metarmap.oled.bitmaps import ICONS
-from metarmap.oled.screen import GLYPHS, LOGO, picture_points, screen_picture
+from metarmap.oled.screen import BAR_HEIGHT, GLYPHS, LOGO, countdown_box, picture_points, screen_picture
 from metarmap.visualizers.visualizer import ICONS as ICON_NAMES
 
 CENTRAL = ZoneInfo("America/Chicago")
@@ -155,6 +155,14 @@ def test_every_visualizer_icon_has_a_bitmap():
         assert set("".join(rows)) == {"#", "."}, name  # something drawn
         points = picture_points(rows, 128, 16, 64)
         assert all(0 <= x < 128 and 16 <= y < 64 for x, y in points), name
+        assert all(y < 64 - BAR_HEIGHT for _, y in points), name  # the countdown bar's rows stay free
+
+
+def test_the_countdown_bar_is_on_the_bottom_rows_from_the_left():
+    assert countdown_box(128, 128, 64) == (0, 62, 127, 63)
+    assert countdown_box(40, 128, 64) == (0, 62, 39, 63)
+    assert countdown_box(1, 128, 64) == (0, 62, 0, 63)
+    assert countdown_box(200, 128, 64)[2] == 127  # never past the edge
 
 
 def test_visualizer_screen():
@@ -172,6 +180,11 @@ def test_visualizer_screen_shows_the_step_in_the_title():
     m = screens.visualizer_screen("FC Forecast", "clock", step)
     assert m["title"] == "FC +12h" and m["visualizer_icon"] == "clock"
     assert screens.visualizer_screen("Wind", "wind", None)["title"] == "Wind"
+
+
+def test_visualizer_screen_carries_the_countdown_bar():
+    assert screens.visualizer_screen("Wind", "wind", None, 40)["bar"] == 40
+    assert "bar" not in screens.visualizer_screen("Wind", "wind")
 
 
 def test_screen_picture():
