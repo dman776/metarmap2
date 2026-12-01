@@ -25,6 +25,9 @@ GLYPHS = {
 }
 
 
+BAR_HEIGHT = 2  # rows of the countdown bar along the bottom
+
+
 class FakeScreen:
     """Keeps what would have been drawn. Used off the Pi, and in tests."""
 
@@ -128,7 +131,15 @@ class SSD1306Screen:
         # drawn before the text, each time the screen is
         title = oled.layout[1]
         if picture is not None:
-            oled.on_draw = lambda draw: draw.point(picture_points(picture, self.WIDTH, self.TOP, self.HEIGHT), fill=255)
+            points = picture_points(picture, self.WIDTH, self.TOP, self.HEIGHT)
+            bar = screen.get("bar")
+
+            def draw_picture(draw):
+                draw.point(points, fill=255)
+                if bar:  # the auto-rotate countdown: the icon ends at row 61, so the last two rows are free
+                    draw.rectangle(countdown_box(bar, self.WIDTH, self.HEIGHT), fill=255)
+
+            oled.on_draw = draw_picture
         elif screen["kind"] == "airport" and screen.get("virtual"):
             oled.on_draw = lambda draw: dashed_rectangle(draw, dashed_box(title, screen["title"]))
         else:
@@ -151,6 +162,14 @@ def picture_points(picture, width, top, bottom):
     left = (width - len(picture[0])) // 2
     top += (bottom - top - len(picture)) // 2
     return [(left + x, top + y) for y, row in enumerate(picture) for x, c in enumerate(row) if c == "#"]
+
+
+def countdown_box(bar, width, height):
+    """
+    The auto-rotate countdown bar, `bar` pixels long from the left, on the bottom BAR_HEIGHT rows, as (left, top,
+    right, bottom), each pixel included (PIL's rectangle).
+    """
+    return (0, height - BAR_HEIGHT, min(bar, width) - 1, height - 1)
 
 
 def dashed_box(line, text, pad=2):

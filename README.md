@@ -56,6 +56,8 @@ Written from the ground up (see [Credits](#credits)).
   brightness at sunrise, using the sun times for your city.
 - **MetarMap2 Micro**, the OLED screen (optional): wind, visibility, pressure, temperature, dewpoint and report time
   for each airport you choose, with that airport's pixel pulsing while it's shown.
+  Or set it to show the active visualizer's name and icon; with auto-rotate on, a thin bar along the bottom shrinks to
+  show the time left before the next visualizer.
 - **MetarMap2 Web**, the web UI: current conditions, a METAR list, a live map that mirrors the Chart and the Micro, and
   settings.
   Click an airport on the map for its weather in plain English, its raw METAR, or the METAR decoded line by line,

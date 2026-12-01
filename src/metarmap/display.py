@@ -10,7 +10,7 @@ What each page says comes from metarmap.oled.screens; drawing is done by a scree
 import logging
 import threading
 from datetime import timezone
-from typing import Optional
+from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
 from metarmap.clock import Clock
@@ -34,6 +34,7 @@ SPLASH_SECONDS = 5.0
 # during quiet hours, how often the loop looks whether they're over (well inside the watchdog's 60 s; turning quiet
 # hours off or changing them restarts the loop, so that's at once)
 QUIET_CHECK_SECONDS = 30
+BAR_WIDTH = 128  # the OLED's width: the countdown bar has a pixel per column
 STEP_CHECK_SECONDS = 1  # in Visualizer mode, how often a stepping visualizer's step is looked at
 
 
@@ -69,6 +70,8 @@ class Display:
         self.on = False  # whether the screen should be showing: start()/turn_on() set it, turn_off() clears it
         self._locate_delay = 0.0  # seconds the next locate pulse waits (start(locate_delay=...)); then 0
         self.locate_thread: Optional[threading.Thread] = None  # a delayed pulse, waiting or running
+        # how much of the auto-rotate wait is left (1.0 to 0.0), or None when it's off; set by the app
+        self.rotation_remaining: Optional[Callable[[], Optional[float]]] = None
         self._hold_until = 0.0  # the splash stays until then (clock time): the loop's first airport waits for it
 
     def _local_timezone(self):
@@ -212,14 +215,26 @@ class Display:
             self.last_change = self._clock.time()  # waiting on purpose, not stuck
             # a stepping visualizer's screen shows its step: look every second, to change with it
             stepping = self._renderer is not None and self._renderer.step() is not None
-            if self._clock.wait(event, STEP_CHECK_SECONDS if stepping else QUIET_CHECK_SECONDS):
+            counting = self._countdown() is not None  # the bar shrinks: look every second
+            if self._clock.wait(event, STEP_CHECK_SECONDS if stepping or counting else QUIET_CHECK_SECONDS):
                 return
 
     def visualizer_screen(self):
         if self._renderer is None:
             return message_screen("Visualizer")
         _, vis = self._renderer.visualizer
-        return visualizer_screen(vis.short_name, vis.icon, self._renderer.step())
+        return visualizer_screen(vis.short_name, vis.icon, self._renderer.step(), self._countdown())
+
+    def _countdown(self) -> Optional[int]:
+        """The countdown bar's width in pixels (the time left until auto-rotate changes the visualizer), or None."""
+        if self.rotation_remaining is None:
+            return None
+        try:
+            left = self.rotation_remaining()
+        except Exception as e:
+            log.warning(f"rotation countdown: {e}", exc_info=True)
+            return None
+        return None if left is None else round(left * BAR_WIDTH)
 
     def visualizer_changed(self):
         """The renderer switched visualizers: in Visualizer mode the screen shows the new one now."""

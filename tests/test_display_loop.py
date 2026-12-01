@@ -545,3 +545,23 @@ def test_a_stepping_visualizer_is_looked_at_every_second():
     run(d)
     assert [s["title"] for s in screen.shown][:3] == ["FC Now", "FC +3h", "FC +6h"]
     assert clock.time() - start <= 4 * STEP_CHECK_SECONDS
+
+
+def test_visualizer_mode_counts_down_to_the_next_rotation_with_a_bar():
+    """With auto-rotate on, the screen carries a bar (pixels wide) that shrinks, looked at every second."""
+    d, screen, clock, renderer = visualizer_mode()
+    start = clock.time()
+    renderer.vis = SimpleNamespace(short_name="Wind", icon="wind")
+    d.rotation_remaining = lambda: max(0.0, 1 - (clock.time() - start) / 4)
+    clock.wait = stop_after_waits(d, clock, 3)
+    run(d)
+    assert [s["bar"] for s in screen.shown][:3] == [128, 96, 64]
+
+
+def test_visualizer_mode_has_no_bar_when_auto_rotate_is_off():
+    d, screen, clock, renderer = visualizer_mode()
+    renderer.vis = SimpleNamespace(short_name="Wind", icon="wind")
+    d.rotation_remaining = lambda: None
+    clock.wait = stop_after_waits(d, clock, 1)
+    run(d)
+    assert "bar" not in screen.shown[0]

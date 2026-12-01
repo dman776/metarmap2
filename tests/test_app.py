@@ -260,6 +260,24 @@ def test_next_rotation(make_app):
     assert app.rotation.next_rotation() is None
 
 
+def test_rotation_remaining(make_app):
+    """The Micro's countdown bar: 1.0 just after a change, shrinking; None while auto-rotate is off."""
+    app = make_app(**{"visualizer.auto_rotate.enabled": True, "visualizer.auto_rotate.delay_seconds": 30})
+    assert app.rotation.remaining() == pytest.approx(1.0, abs=0.2)
+    app.config.edit("visualizer.auto_rotate.enabled", "false")
+    assert app.rotation.remaining() is None
+
+
+def test_rotation_remaining_is_none_while_a_forecast_step_is_held(make_app):
+    """Auto-rotate waits on a held step, so the bar would count down to a change that doesn't come."""
+    app = make_app(**{"visualizer.auto_rotate.enabled": True, "visualizer.auto_rotate.delay_seconds": 30})
+    app.renderer.visualizer = "flight_category_forecast"
+    app.renderer.pin_step(2)
+    assert app.rotation.remaining() is None
+    app.renderer._pin.until = 0  # its time is up
+    assert app.rotation.remaining() is not None
+
+
 def test_auto_rotate_leaves_out_the_skipped(make_app):
     app = make_app(**{"visualizer.auto_rotate.skip": '["wind", "wind_gusts"]'})
     app.rotation.rotate()
@@ -363,6 +381,18 @@ def test_auto_rotate_is_rescheduled(quiet_app):
     app.config.edit("visualizer.auto_rotate.delay_seconds", "45")
     (job,) = app.scheduler.get_jobs("rotate_visualizer")
     assert job.interval == 45
+
+
+def test_auto_rotate_changes_restart_the_micro_in_visualizer_mode(quiet_app):
+    """So its countdown bar starts, stops or starts over at once; not for the skip list, nor in Airports mode."""
+    app, calls = quiet_app
+    app.config.edit("visualizer.auto_rotate.enabled", "true")
+    assert "display.restart" not in calls  # Airports mode: no bar
+    app.config.data.display_screen.shows = "visualizer"
+    app.config.edit("visualizer.auto_rotate.delay_seconds", "45")
+    assert calls.count("display.restart") == 1
+    app.config.edit("visualizer.auto_rotate.skip", '["wind"]')
+    assert calls.count("display.restart") == 1
 
 
 def test_quiet_hours_are_rescheduled(quiet_app, monkeypatch):

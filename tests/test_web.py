@@ -3407,3 +3407,11 @@ def test_the_legend_shows_a_held_forecast_step_apart_from_the_auto_one():
     assert "held" not in auto and '<li data-step="0"><button type="button" aria-pressed="true">Now' in auto
     for page in ("map.tpl", "cockpit.tpl"):
         assert 'include("legend.tpl"' in (templates / page).read_text()
+
+
+def test_the_map_copy_of_the_micro_draws_the_countdown_bar(client):
+    """The auto-rotate countdown (screen.bar, 0-128) is a strip along the bottom of the Web's copy of the Micro."""
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "metarmap" / "web" / "static"
+    js, css = (root / "map.js").read_text(), (root / "style.css").read_text()
+    assert "screen.bar" in js and "/ 128" in js and "'o-bar'" in js
+    assert ".o-bar {" in css and "height: 3.125%" in css  # 2 of the 64 rows

@@ -1,6 +1,7 @@
 """Auto-rotate: the schedule that changes the visualizer every few seconds, when it's turned on."""
 
 import logging
+import time
 from typing import Optional
 
 import schedule
@@ -31,6 +32,17 @@ class Rotation:
         """When auto-rotate next changes the visualizer (Unix time), or None when it's off."""
         runs = [job.next_run for job in self.scheduler.get_jobs("rotate_visualizer") if job.next_run is not None]
         return min(runs).timestamp() if runs else None  # schedule's times are the map's local time
+
+    def remaining(self) -> Optional[float]:
+        """
+        How much of the wait for the next change is left (1.0 just after one, down to 0.0); None if auto-rotate is
+        off, or waits on a held forecast step (no change comes when it runs out).
+        """
+        rotate = self.config.data.visualizer.auto_rotate
+        when = self.next_rotation()
+        if when is None or rotate.delay_seconds <= 0 or self.renderer.holding:
+            return None
+        return min(1.0, max(0.0, (when - time.time()) / rotate.delay_seconds))
 
     def rotate(self):
         if self.renderer.holding:  # a forecast step picked on the pages: shown until it's let go or runs out
