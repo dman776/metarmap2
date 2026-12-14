@@ -29,7 +29,12 @@ class Rotation:
             self.scheduler.every(rotate.delay_seconds).seconds.do(self.rotate).tag("rotate_visualizer")
 
     def next_rotation(self) -> Optional[float]:
-        """When auto-rotate next changes the visualizer (Unix time), or None when it's off."""
+        """
+        When auto-rotate next changes the visualizer (Unix time), or None when it's off or waits on a held forecast
+        step (no change comes when the time runs out), so the pages' countdown stops instead of running down to nothing.
+        """
+        if self.renderer.holding:
+            return None
         runs = [job.next_run for job in self.scheduler.get_jobs("rotate_visualizer") if job.next_run is not None]
         return min(runs).timestamp() if runs else None  # schedule's times are the map's local time
 
@@ -40,7 +45,7 @@ class Rotation:
         """
         rotate = self.config.data.visualizer.auto_rotate
         when = self.next_rotation()
-        if when is None or rotate.delay_seconds <= 0 or self.renderer.holding:
+        if when is None or rotate.delay_seconds <= 0:
             return None
         return min(1.0, max(0.0, (when - time.time()) / rotate.delay_seconds))
 

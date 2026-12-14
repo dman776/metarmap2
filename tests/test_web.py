@@ -2586,6 +2586,22 @@ def test_remote_auto_rotate_switch(client):
     assert client("/visualizer/auto_rotate/maybe", auth=False)[0] == 400
 
 
+def test_auto_rotate_has_no_next_change_while_a_forecast_step_is_held(client):
+    """A held forecast step makes auto-rotate wait: next is null (enabled stays true) until the pin runs out."""
+    app = client.services
+    clock = FakeClock()
+    app.renderer._clock = clock
+    client("/visualizer/auto_rotate/on", auth=False)
+    assert isinstance(client.json("/api/live", auth=False)["visualizer"]["autoRotate"]["next"], float)
+    client("/visualizer/flight_category_forecast", auth=False)
+    assert client.json("/api/forecast-step", method="POST", body={"index": 2}, auth=False)["ok"] is True
+    held = client.json("/api/live", auth=False)["visualizer"]["autoRotate"]
+    assert held["enabled"] is True and held["next"] is None
+    clock.advance(app.config.data.visualizer.forecast_pin_minutes * 60 + 1)  # the pin's time is up
+    over = client.json("/api/live", auth=False)["visualizer"]["autoRotate"]
+    assert over["enabled"] is True and isinstance(over["next"], float)
+
+
 def test_skip_and_unskip_a_visualizer(client):
     """Press and hold on the Cockpit (and the Copilot): saved in visualizer.auto_rotate.skip, no login."""
     app = client.services
