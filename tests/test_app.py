@@ -278,6 +278,17 @@ def test_rotation_remaining_is_none_while_a_forecast_step_is_held(make_app):
     assert app.rotation.remaining() is not None
 
 
+def test_next_rotation_is_none_while_a_forecast_step_is_held(make_app):
+    """/api/live's autoRotate.next: no change is due while a step is held, so the pages' countdown stops (B135)."""
+    app = make_app(**{"visualizer.auto_rotate.enabled": True, "visualizer.auto_rotate.delay_seconds": 30})
+    app.renderer.visualizer = "flight_category_forecast"
+    assert app.rotation.next_rotation() is not None
+    app.renderer.pin_step(2)
+    assert app.rotation.next_rotation() is None
+    app.renderer._pin.until = 0  # its time is up: the countdown comes back
+    assert app.rotation.next_rotation() is not None
+
+
 def test_auto_rotate_leaves_out_the_skipped(make_app):
     app = make_app(**{"visualizer.auto_rotate.skip": '["wind", "wind_gusts"]'})
     app.rotation.rotate()
