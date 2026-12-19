@@ -141,7 +141,8 @@ Click an aircraft for its details; the map follows it and draws its trail.
 ### Home and METARs
 
 The Home page has the Chart's status, the visualizer and its legend, brightness and the Micro switch, and the airports
-that are below VFR. The METARs page lists every airport's report.
+that are below VFR. Pick a visualizer from the grid of square buttons (icon on top, name underneath), the same buttons as
+on the Map page. The METARs page lists every airport's report.
 
 ![The Home page: airports by flight category, the active visualizer with its legend, brightness and the Micro switch](docs/images/page_home.png)
 

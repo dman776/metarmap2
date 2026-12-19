@@ -1,4 +1,6 @@
 %include("header.tpl", title="Home", page="home")
+% from metarmap.web import icons
+{{!icons.sprite()}}
 <section class="page-head">
     <div>
         <h1>Map status</h1>
@@ -82,10 +84,9 @@
                 </button>
             </div>
             %include("legend.tpl", legend=active['legend'], filtered=active['filtered'], step=active['step'])
-            <div class="chip-row" role="group" aria-label="Choose a visualizer">
-                % for v in visualizers:
-                <button class="chip" type="button" aria-pressed="{{'true' if v['id'] == active['id'] else 'false'}}" data-call="/visualizer/{{v['id']}}" data-then="home">{{v['name']}}</button>
-                % end
+            <!-- the Map page's pick-list buttons (.vis-opt): square, the icon on top and the name underneath -->
+            <div class="vis-grid" role="group" aria-label="Choose a visualizer">
+                %include("vis_buttons.tpl", visualizers=visualizers, active=active, call=True)
             </div>
         </div>
     </div>

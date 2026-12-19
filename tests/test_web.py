@@ -208,10 +208,45 @@ def test_visualizer_routes(client):
     assert renderer.visualizer[1].id == "precipitation"
 
 
-def test_home_page_chips_choose_by_id(client):
+def vis_buttons(body):
+    """The `.vis-opt` buttons of a page, as {visualizer id: its class}."""
+    found = re.findall(r'<button class="(vis-opt[^"]*)"[^>]*data-id="([^"]+)"[^>]*>.*?</button>', body, re.S)
+    return {vid: cls for cls, vid in found}
+
+
+def test_home_page_visualizer_buttons_choose_by_id(client):
+    client.services.config.data.visualizer.auto_rotate.skip = ["wind"]
     body = client("/")[1]
-    assert 'aria-pressed="true" data-call="/visualizer/flight_category"' in body
+    assert 'data-call="/visualizer/flight_category" data-then="home"' in body
     assert 'data-call="/visualizer/wind_direction"' in body
+    assert 'class="chip" type="button" aria-pressed' not in body
+    assert '<symbol id="vi-plane"' in body
+    buttons = vis_buttons(body)
+    assert buttons["flight_category"] == "vis-opt on"
+    assert buttons["wind"] == "vis-opt skipped"
+    assert buttons["wind_gusts"] == "vis-opt"
+    assert re.search(r'<button class="vis-opt on"[^>]*aria-pressed="true"[^>]*data-id="flight_category"', body)
+    assert re.search(r'<button class="vis-opt skipped"[^>]*aria-pressed="false"[^>]*data-id="wind"', body)
+    assert (
+        '<use href="#vi-plane"/></svg><span class="nm">Flight Category</span><span class="tag">skipped</span>' in body
+    )
+
+
+def test_visualizer_buttons_are_the_same_on_home_map_and_cockpit(client):
+    client.services.config.data.visualizer.auto_rotate.skip = ["wind"]
+    pages = {path: client(path)[1] for path in ("/", "/map", "/cockpit")}
+    marks = {path: vis_buttons(body) for path, body in pages.items()}
+    assert len(marks["/"]) == len(client.services.renderer.visualizers)
+    assert marks["/"] == marks["/map"] == marks["/cockpit"]
+
+    # one markup: the Home page's only differ by data-call/data-then
+    def plain(body):
+        found = re.findall(r'<button class="vis-opt.*?</button>', body, re.S)
+        return [re.sub(r' data-call="[^"]*" data-then="[^"]*"', "", b) for b in found]
+
+    assert plain(pages["/"]) == plain(pages["/map"]) == plain(pages["/cockpit"])
+    assert 'data-call="/visualizer/wind"' not in pages["/map"]
+    assert 'id="vis-choices"' not in pages["/"]
 
 
 def test_default_visualizer_by_id_or_number(client):
@@ -1498,12 +1533,15 @@ def test_map_visualizer_name_opens_a_pick_list(services):
     services.config.data.visualizer.auto_rotate.skip = ["wind"]
     c = Client(create_app(services, ip=""))
     body = c("/map", auth=False)[1]
-    assert 'class="vis-pick" type="button" aria-haspopup="true" aria-expanded="false"' in body
+    assert 'class="vis-pick" type="button" aria-expanded="false"' in body
+    assert "aria-haspopup" not in body
     assert 'data-id="flight_category"' in body  # the active one, for the control
     for v in services.renderer.visualizers:  # Rainbow and Chase too
-        skipped = "true" if v.id == "wind" else "false"
-        assert f'<li data-id="{v.id}" data-name="{v.name}" data-icon="{v.icon}" data-skipped="{skipped}"></li>' in body
-    assert body.count("<li data-id=") == len(services.renderer.visualizers)
+        skipped = " skipped" if v.id == "wind" else ""
+        on = " on" if v.id == "flight_category" else ""
+        assert f'<button class="vis-opt{on}{skipped}" type="button"' in body
+        assert f'data-id="{v.id}" data-name="{v.name}">' in body
+    assert body.count('<button class="vis-opt') == len(services.renderer.visualizers)
 
 
 def test_icons_draw_every_visualizer_icon():
@@ -2532,13 +2570,13 @@ def test_remote_page(client):
     assert 'class="r-modes"' not in body  # no speech: Locate is all Info does
     assert 'id="station-search"' in body  # more than 12 airports
     assert 'id="r-paused" hidden' in body  # Flight Category isn't exclusive
-    # the Map tab's visualizer picker: the same list of every visualizer as the Map page, and the active one
-    choices = body.split('<ul id="vis-choices"')[1].split("</ul>")[0]
-    assert choices.count("<li ") == len(app.renderer.visualizers)  # Rainbow and Chase too
+    # the Map tab's visualizer picker: the same buttons as the Map page, and the active one
+    choices = body.split('<div id="vis-choices"')[1].split('<div id="legend-source"')[0]
+    assert choices.count('<button class="vis-opt') == len(app.renderer.visualizers)  # Rainbow and Chase too
     assert 'data-id="rainbow"' in choices and 'data-id="chase"' in choices
     assert 'data-active-id="flight_category" data-active-name="Flight Category"' in choices
-    map_choices = client("/map", auth=False)[1].split('<ul id="vis-choices"')[1].split("</ul>")[0]
-    assert map_choices == choices
+    map_body = client("/map", auth=False)[1]
+    assert map_body.split('<div id="vis-choices"')[1].split('<div id="legend-source"')[0].strip() == choices.strip()
 
 
 def test_remote_controls_need_no_login(client):
