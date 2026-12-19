@@ -208,7 +208,8 @@ def test_visualizer_routes(client):
     assert renderer.visualizer[1].id == "precipitation"
 
 
-def test_home_page_chips_choose_by_id(client):
+def test_home_page_visualizer_buttons_choose_by_id(client):
+    client.services.config.data.visualizer.auto_rotate.skip = ["wind"]
     body = client("/")[1]
     assert 'aria-pressed="true" data-call="/visualizer/flight_category"' in body
     assert 'data-call="/visualizer/wind_direction"' in body
@@ -216,6 +217,16 @@ def test_home_page_chips_choose_by_id(client):
     assert 'class="vis-opt on" type="button" aria-pressed="true" data-call="/visualizer/flight_category"' in body
     assert '<use href="#vi-plane"/></svg><span class="nm">Flight Category</span>' in body
     assert 'class="chip" type="button" aria-pressed' not in body
+    assert '<symbol id="vi-plane"' in body
+    wind = body.split('data-call="/visualizer/wind"')[0].rsplit("<button", 1)[1]
+    assert 'class="vis-opt skipped"' in wind
+    wind_button = body.split('data-call="/visualizer/wind"')[1].split("</button>")[0]
+    assert '<span class="tag">skip</span>' in wind_button
+    active = body.split('data-call="/visualizer/flight_category"')[1].split("</button>")[0]
+    assert (
+        "tag" not in active
+        and "skipped" not in body.split('data-call="/visualizer/flight_category"')[0].rsplit("<button", 1)[1]
+    )
 
 
 def test_default_visualizer_by_id_or_number(client):
