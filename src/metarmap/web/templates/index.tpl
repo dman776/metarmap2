@@ -86,9 +86,7 @@
             %include("legend.tpl", legend=active['legend'], filtered=active['filtered'], step=active['step'])
             <!-- the Map page's pick-list buttons (.vis-opt): square, the icon on top and the name underneath -->
             <div class="vis-grid" role="group" aria-label="Choose a visualizer">
-                % for v in visualizers:
-                <button class="vis-opt{{' on' if v['id'] == active['id'] else ''}}{{' skipped' if v['skipped'] else ''}}" type="button" aria-pressed="{{'true' if v['id'] == active['id'] else 'false'}}" data-call="/visualizer/{{v['id']}}" data-then="home">{{!icons.use(v['icon'], 26)}}<span class="nm">{{v['name']}}</span>{{!'<span class="tag">skip</span>' if v['skipped'] else ''}}</button>
-                % end
+                %include("vis_buttons.tpl", visualizers=visualizers, active=active, call=True)
             </div>
         </div>
     </div>

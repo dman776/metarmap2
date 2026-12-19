@@ -240,25 +240,23 @@
     }
 
     // ---- the visualizer's pick list: the name between the arrows opens it (the page's and the fullscreen map's) ----
-    // every visualizer comes from the page (#vis-choices); /api/live keeps the active one and the skipped ones current
-    const visChoices = [];
-    (function () {
-        const rows = document.querySelectorAll('#vis-choices li');
-        for (let i = 0; i < rows.length; i++) {
-            visChoices.push({id: rows[i].dataset.id, name: rows[i].dataset.name, icon: rows[i].dataset.icon,
-                             skipped: rows[i].dataset.skipped === 'true'});
-        }
-    })();
+    // every visualizer's button comes from the page (#vis-choices, vis_buttons.tpl, the same buttons as Home); each list gets
+    // its own copies, and /api/live keeps the active one and the skipped ones current by toggling their classes
     let activeVisId = visName ? visName.dataset.id : (choicesEl ? choicesEl.dataset.activeId : null);
     const openMenus = [];  // {box, button, menu, close}
 
     function syncPickers(vis) {
         activeVisId = vis.id;
         const skip = vis.autoRotate && vis.autoRotate.skip;
-        if (skip) {
-            for (let i = 0; i < visChoices.length; i++) visChoices[i].skipped = skip.indexOf(visChoices[i].id) >= 0;
+        // the page's own list too, which a list made later is copied from
+        const buttons = document.querySelectorAll('.vis-menu button.vis-opt, #vis-choices button.vis-opt');
+        for (let j = 0; j < buttons.length; j++) {
+            const b = buttons[j];
+            const on = b.dataset.id === activeVisId;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            if (skip) b.classList.toggle('skipped', skip.indexOf(b.dataset.id) >= 0);
         }
-        for (let i = 0; i < openMenus.length; i++) if (!openMenus[i].menu.hidden) openMenus[i].fill();
     }
 
     function closeMenus(except) {
@@ -278,7 +276,7 @@
     function makeVisMenu(box, button) {
         const menu = document.createElement('div');
         menu.className = 'vis-menu';
-        menu.setAttribute('role', 'listbox');
+        menu.setAttribute('role', 'group');
         menu.setAttribute('aria-label', 'Visualizers');
         menu.hidden = true;
         box.appendChild(menu);
@@ -289,35 +287,18 @@
         const api = {box: box, button: button, menu: menu};
 
         function items() { return menu.querySelectorAll('button.vis-opt'); }
-        api.fill = function () {
-            menu.textContent = '';
-            for (let i = 0; i < visChoices.length; i++) {
-                const v = visChoices[i];
-                const b = document.createElement('button');
-                b.type = 'button';
-                b.className = 'vis-opt' + (v.skipped ? ' skipped' : '') + (v.id === activeVisId ? ' on' : '');
-                b.setAttribute('role', 'option');
-                b.setAttribute('aria-selected', v.id === activeVisId ? 'true' : 'false');
-                b.dataset.id = v.id;
-                const icon = visIcon(v.icon, 26);
-                if (icon) b.appendChild(icon);
-                const name = document.createElement('span');
-                name.className = 'nm';
-                name.textContent = v.name;
-                b.appendChild(name);
-                if (v.skipped) {
-                    const tag = document.createElement('span');
-                    tag.className = 'tag';
-                    tag.textContent = 'skipped';
-                    b.appendChild(tag);
-                }
-                b.addEventListener('click', function () { pick(v.id); });
-                menu.appendChild(b);
-            }
-        };
+        // copies of the page's buttons (vis_buttons.tpl), with the state they have now
+        const source = choicesEl ? choicesEl.querySelectorAll('button.vis-opt') : [];
+        for (let i = 0; i < source.length; i++) {
+            const b = source[i].cloneNode(true);
+            const on = b.dataset.id === activeVisId;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.addEventListener('click', function () { pick(b.dataset.id); });
+            menu.appendChild(b);
+        }
         api.open = function () {
             closeMenus(api);
-            api.fill();
             menu.hidden = false;
             button.setAttribute('aria-expanded', 'true');
             // fit what is left of the window under the button; scrolls when it is taller

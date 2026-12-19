@@ -326,7 +326,8 @@ body.map-full-open { overflow: hidden; }
 .vis-opt:focus-visible { box-shadow: 0 0 0 2px #ffd27d; }
 .vis-opt.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .vis-opt.skipped { opacity: .6; }
-.vis-opt .tag { position: absolute; top: 3px; right: 3px; padding: 0 4px; border-radius: 5px; border: 1px solid var(--control); color: var(--muted); font: 600 9px/14px var(--sans); text-transform: uppercase; letter-spacing: .04em; }
+.vis-opt.skipped .tag { display: block; }
+.vis-opt .tag { display: none; position: absolute; top: 3px; right: 3px; padding: 0 4px; border-radius: 5px; border: 1px solid var(--control); color: var(--muted); font: 600 9px/14px var(--sans); text-transform: uppercase; letter-spacing: .04em; }
 /* Home: the same buttons as a wrapping grid of equal squares */
 .vis-grid { display: grid; grid-template-columns: repeat(auto-fill, 100px); grid-gap: 8px; gap: 8px; justify-content: start; }
 .vis-grid .vis-opt { min-height: 0; height: 100px; padding: 8px 4px; }
