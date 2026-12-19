@@ -208,8 +208,8 @@ def test_visualizer_routes(client):
     assert renderer.visualizer[1].id == "precipitation"
 
 
-def vis_buttons(body, home=False):
-    """The `.vis-opt` buttons of a page, as (id, class, markup), the Home page's with their data-call."""
+def vis_buttons(body):
+    """The `.vis-opt` buttons of a page, as {visualizer id: its class}."""
     found = re.findall(r'<button class="(vis-opt[^"]*)"[^>]*data-id="([^"]+)"[^>]*>.*?</button>', body, re.S)
     return {vid: cls for cls, vid in found}
 
@@ -225,8 +225,8 @@ def test_home_page_visualizer_buttons_choose_by_id(client):
     assert buttons["flight_category"] == "vis-opt on"
     assert buttons["wind"] == "vis-opt skipped"
     assert buttons["wind_gusts"] == "vis-opt"
-    active = body.split('data-id="flight_category"')[1].split("</button>")[0]
-    assert 'aria-pressed="true"' in body.split('data-id="flight_category"')[0].rsplit("<button", 1)[1] + active
+    assert re.search(r'<button class="vis-opt on"[^>]*aria-pressed="true"[^>]*data-id="flight_category"', body)
+    assert re.search(r'<button class="vis-opt skipped"[^>]*aria-pressed="false"[^>]*data-id="wind"', body)
     assert (
         '<use href="#vi-plane"/></svg><span class="nm">Flight Category</span><span class="tag">skipped</span>' in body
     )
@@ -1533,7 +1533,8 @@ def test_map_visualizer_name_opens_a_pick_list(services):
     services.config.data.visualizer.auto_rotate.skip = ["wind"]
     c = Client(create_app(services, ip=""))
     body = c("/map", auth=False)[1]
-    assert 'class="vis-pick" type="button" aria-haspopup="true" aria-expanded="false"' in body
+    assert 'class="vis-pick" type="button" aria-expanded="false"' in body
+    assert "aria-haspopup" not in body
     assert 'data-id="flight_category"' in body  # the active one, for the control
     for v in services.renderer.visualizers:  # Rainbow and Chase too
         skipped = " skipped" if v.id == "wind" else ""

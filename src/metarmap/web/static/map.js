@@ -248,15 +248,8 @@
     function syncPickers(vis) {
         activeVisId = vis.id;
         const skip = vis.autoRotate && vis.autoRotate.skip;
-        // the page's own list too, which a list made later is copied from
-        const buttons = document.querySelectorAll('.vis-menu button.vis-opt, #vis-choices button.vis-opt');
-        for (let j = 0; j < buttons.length; j++) {
-            const b = buttons[j];
-            const on = b.dataset.id === activeVisId;
-            b.classList.toggle('on', on);
-            b.setAttribute('aria-pressed', on ? 'true' : 'false');
-            if (skip) b.classList.toggle('skipped', skip.indexOf(b.dataset.id) >= 0);
-        }
+        // every pick list, and the page's own list that a list made later is copied from (vis_buttons.js)
+        window.metarmapVisButtons.mark(document, activeVisId, skip);
     }
 
     function closeMenus(except) {
@@ -287,16 +280,10 @@
         const api = {box: box, button: button, menu: menu};
 
         function items() { return menu.querySelectorAll('button.vis-opt'); }
-        // copies of the page's buttons (vis_buttons.tpl), with the state they have now
-        const source = choicesEl ? choicesEl.querySelectorAll('button.vis-opt') : [];
-        for (let i = 0; i < source.length; i++) {
-            const b = source[i].cloneNode(true);
-            const on = b.dataset.id === activeVisId;
-            b.classList.toggle('on', on);
-            b.setAttribute('aria-pressed', on ? 'true' : 'false');
-            b.addEventListener('click', function () { pick(b.dataset.id); });
-            menu.appendChild(b);
-        }
+        // copies of the page's buttons (vis_buttons.tpl), with the state they have now (vis_buttons.js)
+        window.metarmapVisButtons.copy(choicesEl, menu, activeVisId, pick);
+        menu.id = 'vis-menu-' + openMenus.length;
+        button.setAttribute('aria-controls', menu.id);
         api.open = function () {
             closeMenus(api);
             menu.hidden = false;
@@ -472,7 +459,7 @@
             };
             button('previous');
             const label = L.DomUtil.create('div', 'map-vis-name', box);
-            label.innerHTML = '<button class="vis-pick" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Choose a visualizer"><span class="lbl">Visualizer</span><b></b>' +
+            label.innerHTML = '<button class="vis-pick" type="button" aria-expanded="false" aria-label="Choose a visualizer"><span class="lbl">Visualizer</span><b></b>' +
                 '<svg class="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>';
             fullVisName = label.querySelector('b');
             makeVisMenu(box, label.querySelector('.vis-pick'));
