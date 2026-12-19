@@ -327,6 +327,11 @@ body.map-full-open { overflow: hidden; }
 .vis-opt.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .vis-opt.skipped { opacity: .6; }
 .vis-opt .tag { position: absolute; top: 3px; right: 3px; padding: 0 4px; border-radius: 5px; border: 1px solid var(--control); color: var(--muted); font: 600 9px/14px var(--sans); text-transform: uppercase; letter-spacing: .04em; }
+/* Home: the same buttons as a wrapping grid of equal squares */
+.vis-grid { display: grid; grid-template-columns: repeat(auto-fill, 100px); grid-gap: 8px; gap: 8px; margin-top: 16px; justify-content: start; }
+.vis-grid .vis-opt { min-height: 0; height: 100px; padding: 8px 4px; }
+.vis-grid .vis-opt:hover { cursor: pointer; }
+.vis-grid .vis-opt.loading { animation: r-loading 1.2s ease-in-out infinite; }
 @media (max-width: 1024px) { .vis-menu { width: 360px; } .vis-menu:not([hidden]) { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 400px) { .vis-opt { font-size: 11px; } }
 

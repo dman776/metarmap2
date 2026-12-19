@@ -212,6 +212,10 @@ def test_home_page_chips_choose_by_id(client):
     body = client("/")[1]
     assert 'aria-pressed="true" data-call="/visualizer/flight_category"' in body
     assert 'data-call="/visualizer/wind_direction"' in body
+    # the same square buttons as the Map page's pick list: the icon on top, the name underneath
+    assert 'class="vis-opt on" type="button" aria-pressed="true" data-call="/visualizer/flight_category"' in body
+    assert '<use href="#vi-plane"/></svg><span class="nm">Flight Category</span>' in body
+    assert 'class="chip" type="button" aria-pressed' not in body
 
 
 def test_default_visualizer_by_id_or_number(client):
